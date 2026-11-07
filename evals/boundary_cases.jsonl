@@ -1,0 +1,8 @@
+{"id":"BOUND-001","scenario":"empty_llm_result","expected":"needs_evidence"}
+{"id":"BOUND-002","scenario":"all_citations_invalid","expected":"needs_evidence"}
+{"id":"BOUND-003","scenario":"missing_knowledge","expected":"needs_evidence_with_diagnosis"}
+{"id":"BOUND-004","scenario":"multiple_scope_clarification","expected":"scope_clarification_required"}
+{"id":"BOUND-005","scenario":"mismatched_scope","expected":"scope_clarification_required"}
+{"id":"BOUND-006","scenario":"unrelated_retrieval","expected":"abstained"}
+{"id":"BOUND-007","scenario":"insufficient_production_window","expected":"needs_evidence"}
+{"id":"BOUND-008","scenario":"missing_applicable_policy","expected":"needs_evidence"}

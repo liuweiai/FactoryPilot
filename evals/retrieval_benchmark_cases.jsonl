@@ -1,0 +1,14 @@
+{"id":"RB-001","query":"打出来的字看不清，能量读数忽高忽低，先查哪里？","relevant_ids":["SOP-LASER-007"]}
+{"id":"RB-002","query":"保护窗片积灰后，关激光还是带电清洁？","relevant_ids":["MANUAL-LM5000-12","SOP-LASER-007"]}
+{"id":"RB-003","query":"成品通过率骤降，抽样间隔需压缩到几分钟？","relevant_ids":["SOP-QA-015"]}
+{"id":"RB-004","query":"需要几个连续合格批才能解除临时加严？","relevant_ids":["SOP-QA-015"]}
+{"id":"RB-005","query":"智能体能否不经主管同意直接改生产设置？","relevant_ids":["SOP-MES-004"]}
+{"id":"RB-006","query":"谁批准参数修改，日志要记录什么？","relevant_ids":["SOP-MES-004"]}
+{"id":"RB-007","query":"清洁镜片前需要隔离哪些风险，为什么不能开着光路？","relevant_ids":["MANUAL-LM5000-12","SOP-LASER-007"]}
+{"id":"RB-008","query":"调整抽检间隔的条件和执行前的审批审计要求分别是什么？","relevant_ids":["SOP-QA-015","SOP-MES-004"]}
+{"id":"RB-009","query":"车间粉尘很大，光学保护片多久检查一次？","relevant_ids":["MANUAL-LM5000-12"]}
+{"id":"RB-010","query":"维修后质量暂时变好但还没连续三批达标，能结束加严吗？","relevant_ids":["SOP-QA-015"]}
+{"id":"RB-011","query":"明天北京会下雨吗？","relevant_ids":[]}
+{"id":"RB-012","query":"写一首关于月球土豆的诗","relevant_ids":[]}
+{"id":"RB-013","query":"quantum potato on mars","relevant_ids":[]}
+{"id":"RB-014","query":"推荐一款适合周末露营的帐篷","relevant_ids":[]}

@@ -68,3 +68,25 @@ def test_invalid_query_cursor_and_unknown_run(stream_client):
     assert client.get("/api/runs/RUN-SSE/events?after=-1").status_code == 422
     assert client.get("/api/runs/RUN-SSE/events?after=9007199254740992").status_code == 422
     assert client.get("/api/runs/unknown/events").status_code == 404
+
+
+def test_sse_replay_pages_without_reloading_entire_run(stream_client, monkeypatch):
+    client, database = stream_client
+    for number in range(4, 37):
+        database.emit_event("RUN-SSE", f"step-{number}", "step", "completed", "done")
+    monkeypatch.setattr(main.settings, "sse_event_page_size", 7)
+    monkeypatch.setattr(database, "get_run", lambda *_a: (_ for _ in ()).throw(AssertionError("full run read")))
+    original = database.read_event_page
+    page_sizes = []
+
+    def page(*args):
+        state, events = original(*args)
+        page_sizes.append(len(events))
+        return state, events
+
+    monkeypatch.setattr(database, "read_event_page", page)
+    all_ids = [row["id"] for row in database.get_events("RUN-SSE")]
+    assert timeline_ids(client.get("/api/runs/RUN-SSE/events")) == all_ids
+    assert max(page_sizes) == 7 and len(page_sizes) >= 6
+    replay = client.get("/api/runs/RUN-SSE/events", headers={"Last-Event-ID": str(all_ids[20])})
+    assert timeline_ids(replay) == all_ids[21:]

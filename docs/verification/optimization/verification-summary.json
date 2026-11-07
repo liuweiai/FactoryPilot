@@ -1,0 +1,42 @@
+{
+  "status": "passed",
+  "verified_date": "2026-11-07",
+  "modules": {
+    "mes-core": {
+      "tests": 20,
+      "failures": 0,
+      "errors": 0
+    },
+    "mes-gateway": {
+      "tests": 19,
+      "failures": 0,
+      "errors": 0
+    },
+    "python": {
+      "tests": 59,
+      "failures": 0,
+      "errors": 0
+    },
+    "frontend": {
+      "tests": 12,
+      "failures": 0,
+      "errors": 0,
+      "production_build": "passed"
+    }
+  },
+  "total": 110,
+  "http_checks": 11,
+  "mysql_checks": 11,
+  "redis_recovery_checks": 5,
+  "startup_check": "passed",
+  "compose_config": "passed",
+  "offline_evaluation": {
+    "dataset_size": 80,
+    "scenario_passed": 23,
+    "scenario_total": 25,
+    "known_failed_cases": [
+      "multiple_devices",
+      "empty_knowledge_result"
+    ]
+  }
+}

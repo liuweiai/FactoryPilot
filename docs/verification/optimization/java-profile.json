@@ -1,0 +1,283 @@
+{
+  "status": "passed",
+  "duration_seconds": 20,
+  "auth_clients": 12,
+  "query_clients": 4,
+  "resources": "Each JVM128MiB initial/256MiB max heap,2 active processors,2 shared OS-affinity processors when applied; gateway2 event loops",
+  "notes": [
+    "Closed-loop synthetic mixed-load experiment; not a production capacity result.",
+    "Overload is allowed to reject login requests; report counts alongside successful-query latency.",
+    "Baseline and optimized phases run sequentially on the same machine; one trial is not a confidence interval."
+  ],
+  "baseline": {
+    "phase": "baseline",
+    "core_jar_sha256": "b7916f103a4841c870bbe10d54d1c6bbb9d0dcfa01e672c9a8e3faf839e7e53e",
+    "gateway_jar_sha256": "8d466bae1ba7a47386937c3a8be75ae4e6925a71997ca92430d7599fab01c65b",
+    "cpu_affinity": {
+      "core": {
+        "applied": true,
+        "processors": [
+          0,
+          1
+        ],
+        "winerror": null
+      },
+      "gateway": {
+        "applied": true,
+        "processors": [
+          0,
+          1
+        ],
+        "winerror": null
+      }
+    },
+    "list_json_bytes": 10821,
+    "login": {
+      "statuses": {
+        "200": 463
+      },
+      "all_latency": {
+        "count": 463,
+        "p50_ms": 451.887,
+        "p95_ms": 782.535,
+        "p99_ms": 2455.381,
+        "max_ms": 2712.96
+      },
+      "success_latency": {
+        "count": 463,
+        "p50_ms": 451.887,
+        "p95_ms": 782.535,
+        "p99_ms": 2455.381,
+        "max_ms": 2712.96
+      },
+      "successful_rps": 22.555
+    },
+    "query": {
+      "statuses": {
+        "200": 102
+      },
+      "all_latency": {
+        "count": 102,
+        "p50_ms": 729.992,
+        "p95_ms": 1217.68,
+        "p99_ms": 2978.374,
+        "max_ms": 3504.265
+      },
+      "success_latency": {
+        "count": 102,
+        "p50_ms": 729.992,
+        "p95_ms": 1217.68,
+        "p99_ms": 2978.374,
+        "max_ms": 3504.265
+      },
+      "successful_rps": 4.969
+    },
+    "elapsed_seconds": 20.527,
+    "memory_after_load": {
+      "core": {
+        "rss_kib": 288580,
+        "peak_rss_kib": 294496
+      },
+      "gateway": {
+        "rss_kib": 296252,
+        "peak_rss_kib": 299120
+      }
+    },
+    "jfr": {
+      "available": true,
+      "diagnostics": {
+        "heap": true,
+        "threads": true,
+        "native-memory": true,
+        "jfr-dump": true
+      },
+      "bcrypt_execution_samples_by_thread": {
+        "reactor-http-nio-1": 806,
+        "reactor-http-nio-2": 777
+      },
+      "top_sampled_methods": [
+        [
+          "org/springframework/security/crypto/bcrypt/BCrypt.key",
+          1568
+        ],
+        [
+          "org/springframework/security/crypto/bcrypt/BCrypt.encipher",
+          13
+        ],
+        [
+          "io/netty/channel/DefaultMaxMessagesRecvByteBufAllocator$MaxMessageHandle.continueReading",
+          2
+        ],
+        [
+          "jdk/jfr/internal/periodic/PeriodicEvents.doPeriodic",
+          2
+        ],
+        [
+          "org/springframework/core/annotation/AnnotationUtils.invokeAnnotationMethod",
+          1
+        ],
+        [
+          "org/springframework/web/bind/annotation/RequestMethod.valueOf",
+          1
+        ],
+        [
+          "io/netty/buffer/ByteBufUtil.unsafeWriteUtf8",
+          1
+        ],
+        [
+          "java/io/RandomAccessFile.read",
+          1
+        ],
+        [
+          "reactor/core/publisher/MonoPeekTerminal$MonoTerminalPeekSubscriber.onNext",
+          1
+        ],
+        [
+          "org/springframework/security/oauth2/jwt/JoseHeader.getKeyId",
+          1
+        ]
+      ],
+      "garbage_collections": 1,
+      "gc_total_pause_ms": 13.316,
+      "gc_largest_collection_pause_sum_ms": 13.316,
+      "note": "Sample counts identify sampled stacks, not exact CPU percentages or allocations."
+    },
+    "status": "passed"
+  },
+  "optimized": {
+    "phase": "optimized",
+    "core_jar_sha256": "910a95b882c378ea9b5f30a3998cab8463d5ffc37d9285ce7dfe7587584b32f6",
+    "gateway_jar_sha256": "e6a6e1e7c76c430dad09320c58add95b6ac558e156a8c4bee5af6f7154377fa2",
+    "cpu_affinity": {
+      "core": {
+        "applied": true,
+        "processors": [
+          0,
+          1
+        ],
+        "winerror": null
+      },
+      "gateway": {
+        "applied": true,
+        "processors": [
+          0,
+          1
+        ],
+        "winerror": null
+      }
+    },
+    "list_json_bytes": 6161,
+    "login": {
+      "statuses": {
+        "200": 404,
+        "503": 30
+      },
+      "all_latency": {
+        "count": 434,
+        "p50_ms": 487.707,
+        "p95_ms": 739.814,
+        "p99_ms": 2432.739,
+        "max_ms": 2730.408
+      },
+      "success_latency": {
+        "count": 404,
+        "p50_ms": 495.386,
+        "p95_ms": 730.32,
+        "p99_ms": 2432.739,
+        "max_ms": 2730.408
+      },
+      "successful_rps": 19.869
+    },
+    "query": {
+      "statuses": {
+        "200": 449
+      },
+      "all_latency": {
+        "count": 449,
+        "p50_ms": 157.814,
+        "p95_ms": 257.66,
+        "p99_ms": 600.961,
+        "max_ms": 1752.622
+      },
+      "success_latency": {
+        "count": 449,
+        "p50_ms": 157.814,
+        "p95_ms": 257.66,
+        "p99_ms": 600.961,
+        "max_ms": 1752.622
+      },
+      "successful_rps": 22.082
+    },
+    "elapsed_seconds": 20.333,
+    "memory_after_load": {
+      "core": {
+        "rss_kib": 293012,
+        "peak_rss_kib": 299704
+      },
+      "gateway": {
+        "rss_kib": 309012,
+        "peak_rss_kib": 323388
+      }
+    },
+    "jfr": {
+      "available": true,
+      "diagnostics": {
+        "heap": true,
+        "threads": true,
+        "native-memory": true,
+        "jfr-dump": true
+      },
+      "bcrypt_execution_samples_by_thread": {
+        "factorypilot-auth-1": 764,
+        "factorypilot-auth-2": 732
+      },
+      "top_sampled_methods": [
+        [
+          "org/springframework/security/crypto/bcrypt/BCrypt.key",
+          1484
+        ],
+        [
+          "org/springframework/security/crypto/bcrypt/BCrypt.encipher",
+          10
+        ],
+        [
+          "java/util/concurrent/ForkJoinPool.unmanagedBlock",
+          2
+        ],
+        [
+          "org/springframework/security/crypto/bcrypt/BCrypt.crypt_raw",
+          2
+        ],
+        [
+          "org.springframework.web.server.handler.DefaultWebFilterChain$$Lambda+0x0000019e1253e1f8/1119523343.get",
+          2
+        ],
+        [
+          "ch/qos/logback/classic/Logger.isDebugEnabled",
+          2
+        ],
+        [
+          "sun/security/provider/SHA2.implCompress0",
+          1
+        ],
+        [
+          "io/netty/buffer/ByteBufUtil.unsafeWriteUtf8",
+          1
+        ],
+        [
+          "java/util/HashMap.resize",
+          1
+        ],
+        [
+          "java/lang/ClassLoader.getDefinedPackage",
+          1
+        ]
+      ],
+      "garbage_collections": 2,
+      "gc_total_pause_ms": 26.694,
+      "gc_largest_collection_pause_sum_ms": 16.168,
+      "note": "Sample counts identify sampled stacks, not exact CPU percentages or allocations."
+    },
+    "status": "passed"
+  }
+}

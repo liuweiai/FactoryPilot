@@ -1,0 +1,15 @@
+{
+  "torch": "2.15.0+cpu",
+  "sentence-transformers": "5.7.0",
+  "transformers": "5.22.2",
+  "redis": "6.4.0",
+  "celery": "5.6.3",
+  "langgraph": "1.2.11",
+  "pymilvus": "2.6.17",
+  "embedding_repository": "BAAI/bge-small-zh-v1.5",
+  "embedding_revision": "7999e1d3359715c523056ef9478215996d62a620",
+  "jars": {
+    "mes-core\\target\\mes-core-0.2.0.jar": "7f660805a5e9c64da98547c765ceda563a27f33a2a3dd957d092d72ba8d1a8e5",
+    "mes-gateway\\target\\mes-gateway-0.1.0.jar": "85f0abec04072c09ac633d8e2c2c011bc0dd7424f0caf277b3e7bda6adeca050"
+  }
+}

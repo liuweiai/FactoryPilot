@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 from .database import Database
+from .java_work_orders import JavaWorkOrderClient
 
 
 class ToolValidationError(ValueError):
@@ -150,8 +151,9 @@ class MesReadTools:
 class KnowledgeTools:
     """MVP lexical/hybrid retrieval facade with paragraph-level source metadata."""
 
-    def __init__(self, database: Database):
+    def __init__(self, database: Database, min_matches: int = 1):
         self.database = database
+        self.min_matches = min_matches
 
     def search(self, run_id: str, query: str, top_k: int = 4) -> list[dict[str, Any]]:
         if not 1 <= top_k <= 8:
@@ -163,9 +165,8 @@ class KnowledgeTools:
         for doc in docs:
             haystack = f"{doc['title']} {doc['section']} {doc['content']} {doc['tags']}".lower()
             matched = sum(1 for keyword in keywords if keyword in haystack)
-            domain_boost = 2 if any(tag in doc["tags"] for tag in ("optics", "quality", "safety")) else 0
-            score = min(0.99, 0.35 + matched * 0.09 + domain_boost * 0.05)
-            if matched or domain_boost:
+            score = min(0.99, 0.35 + matched * 0.09)
+            if matched >= self.min_matches:
                 scored.append((score, doc))
         scored.sort(key=lambda item: item[0], reverse=True)
         result = [
@@ -176,6 +177,7 @@ class KnowledgeTools:
                 "content": doc["content"],
                 "version": doc["version"],
                 "score": round(score, 3),
+                "retrieval": {"backend": "lexical", "semantic": False},
             }
             for score, doc in scored[:top_k]
         ]
@@ -205,132 +207,154 @@ class KnowledgeTools:
             "审批",
             "维护",
             "异常",
+            "抽检", "检验", "加严", "批次", "放行", "隔离", "清洁", "光学", "光路",
+            "粉尘", "保养", "维修", "审计", "参数", "复核", "确认", "写操作", "关闭",
         }
-        return {word for word in dictionary if word in query} | {"optics", "quality", "safety"}
+        # English identifiers and explicit domain terms are query-derived. Do
+        # not inject optics/quality/safety into every unrelated request.
+        return {word for word in dictionary if word in query} | set(re.findall(r"[a-z][a-z0-9_-]{2,}", query.lower()))
+
+
+
+from contextlib import contextmanager
+import json as _action_json
+
+from .durable_tasks import RunLeaseLost
+from .execution_authorization import ActionCredential, current_execution, verified_action
 
 
 class SafeActionTools:
-    """Allowlisted simulated MES write tools. Every call requires approval context."""
+    """Resource-side approval and lease checks, sharing the mutation transaction."""
 
-    def __init__(self, database: Database):
+    def __init__(self, database: Database, work_order_client: JavaWorkOrderClient | None = None,
+                 *, require_execution_lease: bool = False, require_durable_approval: bool = False):
         self.database = database
+        self.work_order_client = work_order_client
+        self.require_execution_lease = require_execution_lease
+        self.require_durable_approval = require_durable_approval
 
-    def create_maintenance_order(
-        self,
-        run_id: str,
-        device_id: str,
-        priority: str,
-        title: str,
-        description: str,
-        approval: dict[str, Any],
-    ) -> dict[str, Any]:
-        if not approval.get("approved") or not approval.get("approver"):
-            raise ToolValidationError("写操作缺少有效人工审批")
-        if priority not in {"P1", "P2", "P3"}:
-            raise ToolValidationError("工单优先级只允许 P1/P2/P3")
+    def _identity(self, run_id, approval, execution):
+        if execution is not None:
+            credential = ActionCredential.parse(run_id, execution)
+            return credential.lease, credential
+        lease = current_execution()
+        if lease is not None:
+            if lease.run_id != run_id:
+                raise RunLeaseLost("Execution context does not match the requested run")
+            credential = ActionCredential(lease, approval.get("approval_id", ""), approval.get("plan_hash"))
+            return lease, credential
+        if self.require_execution_lease:
+            raise RunLeaseLost("This tool requires an explicit current execution credential")
+        # Existing direct local tests may already hold a repository guard. Read it
+        # without ever installing an RPC token in shared process state.
+        return self.database.execution_guards.get(run_id), None
+
+    @contextmanager
+    def _authorized(self, run_id, operation, parameters, approval, execution=None):
+        self.database.assert_execution(run_id)
+        lease, credential = self._identity(run_id, approval, execution)
+        with self.database.execution_session(run_id, guard_override=lease) as connection:
+            durable, run = verified_action(connection, run_id, operation, parameters, approval, credential,
+                                           require_durable_approval=self.require_durable_approval)
+            yield connection, durable, run, credential
+
+    def get_maintenance_order(self, run_id: str, device_id: str) -> dict[str, Any] | None:
         if not MesReadTools.DEVICE_PATTERN.fullmatch(device_id):
-            raise ToolValidationError("device_id 不在允许范围")
-        if not 4 <= len(title) <= 80 or not 10 <= len(description) <= 500:
-            raise ToolValidationError("工单标题或描述长度不符合策略")
-        parameters = {
-            "device_id": device_id,
-            "priority": priority,
-            "title": title,
-            "approval_id": approval.get("approval_id"),
-        }
-        started = time.perf_counter()
-        existing = self.database.fetch_one(
-            "SELECT id,status FROM work_orders WHERE run_id=? AND device_id=? ORDER BY created_at LIMIT 1",
-            (run_id, device_id),
-        )
-        if existing:
-            self.database.audit(
-                run_id,
-                approval["approver"],
-                "action-mcp",
-                "create_maintenance_order",
-                parameters,
-                "idempotent_replay",
-                int((time.perf_counter() - started) * 1000),
-            )
-            return {
-                "work_order_id": existing["id"],
-                "status": existing["status"],
-                "idempotent": True,
-                **parameters,
-            }
-        order_id = f"WO-{uuid.uuid4().hex[:8].upper()}"
-        self.database.execute(
-            "INSERT INTO work_orders VALUES (?,?,?,?,?,?,?,?)",
-            (order_id, run_id, device_id, priority, title, description, "created", datetime.now(timezone.utc).isoformat()),
-        )
-        self.database.audit(
-            run_id,
-            approval["approver"],
-            "action-mcp",
-            "create_maintenance_order",
-            parameters,
-            "success",
-            int((time.perf_counter() - started) * 1000),
-        )
-        return {"work_order_id": order_id, "status": "created", "idempotent": False, **parameters}
+            raise ToolValidationError("device_id is outside the allowed device format")
+        if self.work_order_client is not None:
+            return self.work_order_client.get_for_run(run_id, device_id)
+        return self.database.fetch_one(
+            "SELECT * FROM work_orders WHERE run_id=? AND device_id=? ORDER BY created_at DESC", (run_id, device_id))
 
-    def tighten_inspection(
-        self,
-        run_id: str,
-        line_id: str,
-        interval_minutes: int,
-        approval: dict[str, Any],
-    ) -> dict[str, Any]:
-        if not approval.get("approved") or not approval.get("approver"):
-            raise ToolValidationError("写操作缺少有效人工审批")
-        if not MesReadTools.LINE_PATTERN.fullmatch(line_id):
-            raise ToolValidationError("line_id 不在允许范围")
-        if interval_minutes not in {5, 10, 15, 30}:
-            raise ToolValidationError("抽检周期只允许 5/10/15/30 分钟")
-        before = self.database.fetch_one(
-            "SELECT inspection_interval_minutes FROM line_controls WHERE line_id=?", (line_id,)
-        )
+    def create_maintenance_order(self, run_id: str, device_id: str, priority: str,
+                                 title: str, description: str, approval: dict[str, Any],
+                                 execution: dict[str, Any] | None = None) -> dict[str, Any]:
+        if priority not in {"P1", "P2", "P3"}:
+            raise ToolValidationError("priority must be P1/P2/P3")
+        if not MesReadTools.DEVICE_PATTERN.fullmatch(device_id):
+            raise ToolValidationError("device_id is outside the allowed device format")
+        if not 4 <= len(title) <= 80 or not 10 <= len(description) <= 500:
+            raise ToolValidationError("Work-order text is outside the allowed lengths")
+        requested = {"device_id": device_id, "priority": priority, "title": title, "description": description}
         started = time.perf_counter()
-        existing = self.database.fetch_one(
-            "SELECT id FROM audit_logs WHERE run_id=? AND tool='action-mcp' "
-            "AND operation='tighten_inspection' AND outcome='success' ORDER BY id LIMIT 1",
-            (run_id,),
-        )
-        if existing:
-            parameters = {
-                "line_id": line_id,
-                "before": before["inspection_interval_minutes"] if before else None,
-                "after": before["inspection_interval_minutes"] if before else None,
-                "approval_id": approval.get("approval_id"),
-            }
-            self.database.audit(
-                run_id,
-                approval["approver"],
-                "action-mcp",
-                "tighten_inspection",
-                parameters,
-                "idempotent_replay",
-                int((time.perf_counter() - started) * 1000),
-            )
-            return {"status": "unchanged", "idempotent": True, **parameters}
-        self.database.execute(
-            "UPDATE line_controls SET inspection_interval_minutes=?,updated_at=? WHERE line_id=?",
-            (interval_minutes, datetime.now(timezone.utc).isoformat(), line_id),
-        )
-        parameters = {
-            "line_id": line_id,
-            "before": before["inspection_interval_minutes"] if before else None,
-            "after": interval_minutes,
-            "approval_id": approval.get("approval_id"),
-        }
-        self.database.audit(
-            run_id,
-            approval["approver"],
-            "action-mcp",
-            "tighten_inspection",
-            parameters,
-            "success",
-            int((time.perf_counter() - started) * 1000),
-        )
-        return {"status": "updated", "idempotent": False, **parameters}
+        if self.work_order_client is not None:
+            # Release the Python SQL transaction before network I/O. The Java
+            # resource must independently validate any supplied execution fence.
+            with self._authorized(run_id, "create_maintenance_order", requested, approval, execution) as (_, durable, run, credential):
+                line_id, actor = run["line_id"], durable["approver"]
+                approval_id = durable.get("approval_id")
+                binding = "bound_plan" if durable.get("plan_hash") else "legacy_parameters"
+            try:
+                if credential is None:
+                    order = self.work_order_client.create(run_id, device_id, line_id, priority, title, description)
+                else:
+                    order = self.work_order_client.create(run_id, device_id, line_id, priority, title, description,
+                                                          execution=credential.as_dict())
+            except Exception:
+                with self._authorized(run_id, "create_maintenance_order", requested, approval, execution) as (connection, _, _, _):
+                    self.database.audit_in_session(connection, run_id, actor, "action-mcp", "create_maintenance_order",
+                                                   {**requested, "approval_id": approval_id, "authorization_binding": binding}, "java_core_failed",
+                                                   int((time.perf_counter() - started) * 1000))
+                raise
+            with self._authorized(run_id, "create_maintenance_order", requested, approval, execution) as (connection, _, _, _):
+                self.database.audit_in_session(connection, run_id, actor, "action-mcp", "create_maintenance_order",
+                                               {**requested, "approval_id": approval_id, "authorization_binding": binding}, "java_core_success",
+                                               int((time.perf_counter() - started) * 1000))
+            return {"work_order_id": order["id"], "status": order["status"], "backend": "java",
+                    "device_id": device_id, "priority": priority, "title": title, "approval_id": approval_id}
+        with self._authorized(run_id, "create_maintenance_order", requested, approval, execution) as (connection, durable, _, _):
+            cursor = connection.execute("SELECT * FROM work_orders WHERE run_id=? AND device_id=? ORDER BY created_at LIMIT 1",
+                                        (run_id, device_id))
+            existing = cursor.fetchone()
+            cursor.close()
+            if existing:
+                if any(existing[key] != requested[key] for key in ("priority", "title", "description")):
+                    raise ToolValidationError("Work-order replay parameters conflict with the original action")
+                order_id, order_status, replay = existing["id"], existing["status"], True
+            else:
+                order_id, order_status, replay = f"WO-{uuid.uuid4().hex[:8].upper()}", "created", False
+                connection.execute("INSERT INTO work_orders VALUES (?,?,?,?,?,?,?,?)",
+                                   (order_id, run_id, device_id, priority, title, description, order_status,
+                                    datetime.now(timezone.utc).isoformat())).close()
+            self.database.audit_in_session(connection, run_id, durable["approver"], "action-mcp", "create_maintenance_order",
+                                           {**requested, "approval_id": durable.get("approval_id"),
+                                            "authorization_binding": "bound_plan" if durable.get("plan_hash") else "legacy_parameters"},
+                                           "idempotent_replay" if replay else "success",
+                                           int((time.perf_counter() - started) * 1000))
+        return {"work_order_id": order_id, "status": order_status, "idempotent": replay,
+                "device_id": device_id, "priority": priority, "title": title, "approval_id": durable.get("approval_id")}
+
+    def tighten_inspection(self, run_id: str, line_id: str, interval_minutes: int,
+                           approval: dict[str, Any], execution: dict[str, Any] | None = None) -> dict[str, Any]:
+        if not MesReadTools.LINE_PATTERN.fullmatch(line_id):
+            raise ToolValidationError("line_id is outside the allowed line format")
+        if interval_minutes not in {5, 10, 15, 30}:
+            raise ToolValidationError("Inspection interval must be 5/10/15/30")
+        requested = {"line_id": line_id, "interval_minutes": interval_minutes}
+        started = time.perf_counter()
+        with self._authorized(run_id, "tighten_inspection", requested, approval, execution) as (connection, durable, _, _):
+            cursor = connection.execute("SELECT inspection_interval_minutes FROM line_controls WHERE line_id=?", (line_id,))
+            before = cursor.fetchone()
+            cursor.close()
+            if before is None:
+                raise ToolValidationError("The inspection line does not exist")
+            cursor = connection.execute("SELECT id,parameters_json FROM audit_logs WHERE run_id=? AND tool='action-mcp' "
+                                        "AND operation='tighten_inspection' AND outcome='success' ORDER BY id LIMIT 1", (run_id,))
+            existing = cursor.fetchone()
+            cursor.close()
+            replay = existing is not None
+            previous = before["inspection_interval_minutes"]
+            if existing:
+                original = _action_json.loads(existing["parameters_json"])
+                if original.get("line_id") != line_id or original.get("after") != interval_minutes:
+                    raise ToolValidationError("Inspection replay parameters conflict with the original action")
+            if not replay:
+                connection.execute("UPDATE line_controls SET inspection_interval_minutes=?,updated_at=? WHERE line_id=?",
+                                   (interval_minutes, datetime.now(timezone.utc).isoformat(), line_id)).close()
+            parameters = {"line_id": line_id, "before": previous, "after": previous if replay else interval_minutes,
+                          "approval_id": durable.get("approval_id"),
+                          "authorization_binding": "bound_plan" if durable.get("plan_hash") else "legacy_parameters"}
+            self.database.audit_in_session(connection, run_id, durable["approver"], "action-mcp", "tighten_inspection",
+                                           parameters, "idempotent_replay" if replay else "success",
+                                           int((time.perf_counter() - started) * 1000))
+        return {"status": "unchanged" if replay else "updated", "idempotent": replay, **parameters}

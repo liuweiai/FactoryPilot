@@ -1,0 +1,114 @@
+{
+  "status": "passed",
+  "rows": 100000,
+  "iterations": 20,
+  "dataset": "deterministic synthetic work orders; 80% CREATED",
+  "scenarios": {
+    "mixed_direction_offset": {
+      "sql": "SELECT id,status,title,created_at FROM mes_work_orders WHERE status='CREATED' ORDER BY created_at DESC,id ASC LIMIT 50 OFFSET %s",
+      "depth": 40000,
+      "p50_ms": 166.251,
+      "p95_ms": 219.149,
+      "min_ms": 148.214,
+      "max_ms": 244.05,
+      "samples_ms": [
+        212.052,
+        244.05,
+        156.737,
+        166.517,
+        149.17,
+        152.525,
+        160.508,
+        212.846,
+        159.176,
+        148.214,
+        166.329,
+        154.919,
+        184.007,
+        197.004,
+        164.789,
+        166.173,
+        174.19,
+        196.825,
+        219.149,
+        155.201
+      ],
+      "plan": "-> Limit/Offset: 50/40000 row(s)  (cost=6871.45 rows=50) (actual time=170.084..170.088 rows=50 loops=1)\n    -> Sort: mes_work_orders.created_at DESC, mes_work_orders.id, limit input to 40050 row(s) per chunk  (cost=6871.45 rows=47767) (actual time=166.814..169.093 rows=40050 loops=1)\n        -> Index lookup on mes_work_orders using ix_mes_orders_status_created (status='CREATED')  (actual time=0.031..123.923 rows=80000 loops=1)\n"
+    },
+    "aligned_direction_offset": {
+      "sql": "SELECT id,status,title,created_at FROM mes_work_orders WHERE status='CREATED' ORDER BY created_at DESC,id DESC LIMIT 50 OFFSET %s",
+      "depth": 40000,
+      "p50_ms": 60.081,
+      "p95_ms": 73.264,
+      "min_ms": 53.711,
+      "max_ms": 78.243,
+      "samples_ms": [
+        67.93,
+        78.243,
+        65.358,
+        61.485,
+        56.153,
+        57.013,
+        72.999,
+        53.711,
+        58.678,
+        56.976,
+        58.117,
+        55.996,
+        54.378,
+        55.483,
+        63.289,
+        58.232,
+        62.126,
+        67.2,
+        73.264,
+        64.054
+      ],
+      "plan": "-> Limit/Offset: 50/40000 row(s)  (cost=6871.45 rows=50) (actual time=55.973..56.051 rows=50 loops=1)\n    -> Index lookup on mes_work_orders using ix_mes_orders_status_created (status='CREATED'; iterate backwards)  (cost=6871.45 rows=47767) (actual time=0.156..55.033 rows=40050 loops=1)\n"
+    },
+    "aligned_direction_keyset": {
+      "sql": "SELECT id,status,title,created_at FROM mes_work_orders WHERE status='CREATED' AND (created_at<%s OR (created_at=%s AND id<%s)) ORDER BY created_at DESC,id DESC LIMIT 50",
+      "depth": 40000,
+      "p50_ms": 0.968,
+      "p95_ms": 1.322,
+      "min_ms": 0.726,
+      "max_ms": 1.328,
+      "samples_ms": [
+        1.016,
+        1.063,
+        0.94,
+        0.726,
+        1.043,
+        0.975,
+        1.322,
+        0.887,
+        0.96,
+        0.909,
+        0.89,
+        0.9,
+        0.858,
+        1.084,
+        0.901,
+        1.307,
+        1.328,
+        1.266,
+        1.037,
+        0.829
+      ],
+      "plan": "-> Limit: 50 row(s)  (cost=10251.65 rows=50) (actual time=0.129..0.144 rows=50 loops=1)\n    -> Index range scan on mes_work_orders using ix_mes_orders_status_created, with index condition: ((mes_work_orders.`status` = 'CREATED') and ((mes_work_orders.created_at < 1762300802500) or ((mes_work_orders.created_at = 1762300802500) and (mes_work_orders.id < 'WO-04b50ac9-2b23-4762-f47b-380c6e44d571'))))  (cost=10251.65 rows=47768) (actual time=0.129..0.140 rows=50 loops=1)\n"
+    }
+  },
+  "mysql_version": "8.0.26",
+  "migrations": [
+    [
+      "1",
+      1
+    ],
+    [
+      "2",
+      1
+    ]
+  ],
+  "case_sensitive_idempotency": true,
+  "cursor_api_no_duplicate_page": true
+}

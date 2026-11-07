@@ -1,0 +1,19 @@
+{
+  "status": "passed",
+  "checks": [
+    "malformed login requests return400 instead of500",
+    "gateway rejects unauthorized creation and internal event bypass",
+    "manual creation and immutable idempotent response work with Agent offline",
+    "six simultaneous claims yield one winner and one state transition",
+    "claim, start, submit, supervisor verification and audit history",
+    "50 maximum-description records traverse gateway as bounded summaries, details remain complete",
+    "cursor pages do not repeat records with equal timestamps",
+    "Java restart retains business data and original idempotency response",
+    "outbox survives Agent outage and Java restart, then drains on recovery",
+    "real Agent diagnosis, authenticated approval, Java creation and Java readback",
+    "Java outbox events reach durable Python inbox"
+  ],
+  "data": "isolated synthetic data",
+  "model": "deterministic demo",
+  "database": "H2 file + SQLite"
+}

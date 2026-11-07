@@ -6,6 +6,7 @@ export type RunStatus =
   | 'completed'
   | 'rejected'
   | 'failed'
+  | 'needs_evidence'
 
 export interface TimelineEvent {
   id: number
@@ -131,7 +132,7 @@ export interface RunDetail extends RunSummary {
   }
   report?: {
     report_id: string
-    outcome?: 'completed' | 'rejected' | 'failed'
+    outcome?: 'completed' | 'rejected' | 'failed' | 'needs_evidence'
     conclusion: string
     evidence_count: number
     data_notice: string
@@ -142,6 +143,60 @@ export interface AuthUser {
   username: string
   display_name: string
   roles: string[]
+}
+
+export type WorkOrderStatus = 'CREATED' | 'ASSIGNED' | 'IN_PROGRESS' | 'PENDING_VERIFICATION' | 'CLOSED' | 'CANCELLED'
+export type WorkOrderAction = 'CLAIM' | 'START' | 'SUBMIT' | 'VERIFY' | 'REJECT' | 'CANCEL'
+
+export interface WorkOrderCreate {
+  deviceId: string
+  lineId: string
+  title: string
+  description: string
+  priority: 'P1' | 'P2' | 'P3'
+}
+
+export interface WorkOrder extends WorkOrderCreate {
+  id: string
+  runId?: string | null
+  status: WorkOrderStatus
+  assignee?: string | null
+  version: number
+  createdAt: string
+  updatedAt: string
+  createdBy: string
+}
+
+export type WorkOrderSummary = Omit<WorkOrder, 'description'>
+
+export interface WorkOrderHistory {
+  id: string
+  action: WorkOrderAction | 'CREATE'
+  fromStatus?: WorkOrderStatus | null
+  toStatus: WorkOrderStatus
+  actor: string
+  comment: string
+  createdAt: string
+}
+
+export interface WorkOrderPage {
+  items: WorkOrderSummary[]
+  total: number
+  page: number
+  size: number
+}
+
+export interface WorkOrderHistoryPage {
+  items: WorkOrderHistory[]
+  total: number
+  page: number
+  size: number
+}
+
+export interface WorkOrderTransition {
+  version: number
+  action: WorkOrderAction
+  comment: string
 }
 
 export interface AuditLog {

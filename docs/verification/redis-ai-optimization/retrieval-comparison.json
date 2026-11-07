@@ -1,0 +1,687 @@
+{
+  "generated_at": "2026-11-07T06:43:46.607986+00:00",
+  "dataset": "D:\\秋招项目MESAI\\evals\\retrieval_benchmark_cases.jsonl",
+  "dataset_size": 14,
+  "execution": "local_cosine_no_milvus_no_llm",
+  "min_dense_score": 0.35,
+  "profiles": [
+    {
+      "name": "lexical",
+      "status": "completed",
+      "positive_samples": 10,
+      "unrelated_samples": 4,
+      "hit_at_k": 0.8,
+      "macro_recall_at_k": 0.8,
+      "mrr_at_k": 0.8,
+      "unrelated_abstention_rate": 1.0,
+      "top_k": 4,
+      "rows": [
+        {
+          "id": "RB-001",
+          "query": "打出来的字看不清，能量读数忽高忽低，先查哪里？",
+          "relevant_ids": [
+            "SOP-LASER-007"
+          ],
+          "retrieved_ids": [
+            "SOP-LASER-007",
+            "MANUAL-LM5000-12"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 13.499399996362627
+        },
+        {
+          "id": "RB-002",
+          "query": "保护窗片积灰后，关激光还是带电清洁？",
+          "relevant_ids": [
+            "MANUAL-LM5000-12",
+            "SOP-LASER-007"
+          ],
+          "retrieved_ids": [
+            "SOP-LASER-007",
+            "MANUAL-LM5000-12"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 14.383200003067032
+        },
+        {
+          "id": "RB-003",
+          "query": "成品通过率骤降，抽样间隔需压缩到几分钟？",
+          "relevant_ids": [
+            "SOP-QA-015"
+          ],
+          "retrieved_ids": [],
+          "hit": false,
+          "recall": 0.0,
+          "reciprocal_rank": 0,
+          "abstained": true,
+          "elapsed_ms": 13.150000013411045
+        },
+        {
+          "id": "RB-004",
+          "query": "需要几个连续合格批才能解除临时加严？",
+          "relevant_ids": [
+            "SOP-QA-015"
+          ],
+          "retrieved_ids": [
+            "SOP-QA-015"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 17.832200013799593
+        },
+        {
+          "id": "RB-005",
+          "query": "智能体能否不经主管同意直接改生产设置？",
+          "relevant_ids": [
+            "SOP-MES-004"
+          ],
+          "retrieved_ids": [],
+          "hit": false,
+          "recall": 0.0,
+          "reciprocal_rank": 0,
+          "abstained": true,
+          "elapsed_ms": 16.467099980218336
+        },
+        {
+          "id": "RB-006",
+          "query": "谁批准参数修改，日志要记录什么？",
+          "relevant_ids": [
+            "SOP-MES-004"
+          ],
+          "retrieved_ids": [
+            "SOP-MES-004"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 12.874000007286668
+        },
+        {
+          "id": "RB-007",
+          "query": "清洁镜片前需要隔离哪些风险，为什么不能开着光路？",
+          "relevant_ids": [
+            "MANUAL-LM5000-12",
+            "SOP-LASER-007"
+          ],
+          "retrieved_ids": [
+            "MANUAL-LM5000-12",
+            "SOP-LASER-007"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 14.931799989426509
+        },
+        {
+          "id": "RB-008",
+          "query": "调整抽检间隔的条件和执行前的审批审计要求分别是什么？",
+          "relevant_ids": [
+            "SOP-QA-015",
+            "SOP-MES-004"
+          ],
+          "retrieved_ids": [
+            "SOP-MES-004",
+            "SOP-QA-015"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 15.994599991245195
+        },
+        {
+          "id": "RB-009",
+          "query": "车间粉尘很大，光学保护片多久检查一次？",
+          "relevant_ids": [
+            "MANUAL-LM5000-12"
+          ],
+          "retrieved_ids": [
+            "MANUAL-LM5000-12"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 11.868200002936646
+        },
+        {
+          "id": "RB-010",
+          "query": "维修后质量暂时变好但还没连续三批达标，能结束加严吗？",
+          "relevant_ids": [
+            "SOP-QA-015"
+          ],
+          "retrieved_ids": [
+            "SOP-QA-015",
+            "SOP-LASER-007"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 14.184200001182035
+        },
+        {
+          "id": "RB-011",
+          "query": "明天北京会下雨吗？",
+          "relevant_ids": [],
+          "retrieved_ids": [],
+          "hit": null,
+          "recall": null,
+          "reciprocal_rank": 0,
+          "abstained": true,
+          "elapsed_ms": 12.94190000044182
+        },
+        {
+          "id": "RB-012",
+          "query": "写一首关于月球土豆的诗",
+          "relevant_ids": [],
+          "retrieved_ids": [],
+          "hit": null,
+          "recall": null,
+          "reciprocal_rank": 0,
+          "abstained": true,
+          "elapsed_ms": 13.289199996506795
+        },
+        {
+          "id": "RB-013",
+          "query": "quantum potato on mars",
+          "relevant_ids": [],
+          "retrieved_ids": [],
+          "hit": null,
+          "recall": null,
+          "reciprocal_rank": 0,
+          "abstained": true,
+          "elapsed_ms": 12.356399995042011
+        },
+        {
+          "id": "RB-014",
+          "query": "推荐一款适合周末露营的帐篷",
+          "relevant_ids": [],
+          "retrieved_ids": [],
+          "hit": null,
+          "recall": null,
+          "reciprocal_rank": 0,
+          "abstained": true,
+          "elapsed_ms": 12.940799992065877
+        }
+      ]
+    },
+    {
+      "name": "hash_demo_hybrid",
+      "status": "completed",
+      "positive_samples": 10,
+      "unrelated_samples": 4,
+      "hit_at_k": 0.8,
+      "macro_recall_at_k": 0.8,
+      "mrr_at_k": 0.7,
+      "unrelated_abstention_rate": 1.0,
+      "top_k": 4,
+      "rows": [
+        {
+          "id": "RB-001",
+          "query": "打出来的字看不清，能量读数忽高忽低，先查哪里？",
+          "relevant_ids": [
+            "SOP-LASER-007"
+          ],
+          "retrieved_ids": [
+            "MANUAL-LM5000-12",
+            "SOP-LASER-007"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 0.5,
+          "abstained": false,
+          "elapsed_ms": 0.35909999860450625
+        },
+        {
+          "id": "RB-002",
+          "query": "保护窗片积灰后，关激光还是带电清洁？",
+          "relevant_ids": [
+            "MANUAL-LM5000-12",
+            "SOP-LASER-007"
+          ],
+          "retrieved_ids": [
+            "MANUAL-LM5000-12",
+            "SOP-LASER-007"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 0.3301000106148422
+        },
+        {
+          "id": "RB-003",
+          "query": "成品通过率骤降，抽样间隔需压缩到几分钟？",
+          "relevant_ids": [
+            "SOP-QA-015"
+          ],
+          "retrieved_ids": [],
+          "hit": false,
+          "recall": 0.0,
+          "reciprocal_rank": 0,
+          "abstained": true,
+          "elapsed_ms": 0.27650000993162394
+        },
+        {
+          "id": "RB-004",
+          "query": "需要几个连续合格批才能解除临时加严？",
+          "relevant_ids": [
+            "SOP-QA-015"
+          ],
+          "retrieved_ids": [
+            "SOP-QA-015"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 0.298700004350394
+        },
+        {
+          "id": "RB-005",
+          "query": "智能体能否不经主管同意直接改生产设置？",
+          "relevant_ids": [
+            "SOP-MES-004"
+          ],
+          "retrieved_ids": [],
+          "hit": false,
+          "recall": 0.0,
+          "reciprocal_rank": 0,
+          "abstained": true,
+          "elapsed_ms": 0.28310000197961926
+        },
+        {
+          "id": "RB-006",
+          "query": "谁批准参数修改，日志要记录什么？",
+          "relevant_ids": [
+            "SOP-MES-004"
+          ],
+          "retrieved_ids": [
+            "SOP-MES-004"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 0.302100001135841
+        },
+        {
+          "id": "RB-007",
+          "query": "清洁镜片前需要隔离哪些风险，为什么不能开着光路？",
+          "relevant_ids": [
+            "MANUAL-LM5000-12",
+            "SOP-LASER-007"
+          ],
+          "retrieved_ids": [
+            "MANUAL-LM5000-12",
+            "SOP-LASER-007"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 0.3687999851536006
+        },
+        {
+          "id": "RB-008",
+          "query": "调整抽检间隔的条件和执行前的审批审计要求分别是什么？",
+          "relevant_ids": [
+            "SOP-QA-015",
+            "SOP-MES-004"
+          ],
+          "retrieved_ids": [
+            "SOP-MES-004",
+            "SOP-QA-015"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 0.37980001070536673
+        },
+        {
+          "id": "RB-009",
+          "query": "车间粉尘很大，光学保护片多久检查一次？",
+          "relevant_ids": [
+            "MANUAL-LM5000-12"
+          ],
+          "retrieved_ids": [
+            "MANUAL-LM5000-12"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 0.3218000056222081
+        },
+        {
+          "id": "RB-010",
+          "query": "维修后质量暂时变好但还没连续三批达标，能结束加严吗？",
+          "relevant_ids": [
+            "SOP-QA-015"
+          ],
+          "retrieved_ids": [
+            "SOP-LASER-007",
+            "SOP-QA-015"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 0.5,
+          "abstained": false,
+          "elapsed_ms": 0.35710001247934997
+        },
+        {
+          "id": "RB-011",
+          "query": "明天北京会下雨吗？",
+          "relevant_ids": [],
+          "retrieved_ids": [],
+          "hit": null,
+          "recall": null,
+          "reciprocal_rank": 0,
+          "abstained": true,
+          "elapsed_ms": 0.2626000205054879
+        },
+        {
+          "id": "RB-012",
+          "query": "写一首关于月球土豆的诗",
+          "relevant_ids": [],
+          "retrieved_ids": [],
+          "hit": null,
+          "recall": null,
+          "reciprocal_rank": 0,
+          "abstained": true,
+          "elapsed_ms": 0.2720000047702342
+        },
+        {
+          "id": "RB-013",
+          "query": "quantum potato on mars",
+          "relevant_ids": [],
+          "retrieved_ids": [],
+          "hit": null,
+          "recall": null,
+          "reciprocal_rank": 0,
+          "abstained": true,
+          "elapsed_ms": 0.3124999930150807
+        },
+        {
+          "id": "RB-014",
+          "query": "推荐一款适合周末露营的帐篷",
+          "relevant_ids": [],
+          "retrieved_ids": [],
+          "hit": null,
+          "recall": null,
+          "reciprocal_rank": 0,
+          "abstained": true,
+          "elapsed_ms": 0.2688000095076859
+        }
+      ],
+      "embedding_identity": "hash-demo-v1:128",
+      "dimension": 128,
+      "semantic": false,
+      "source_documents": 30,
+      "index_embedding_ms": 6.126299995230511
+    },
+    {
+      "name": "local_semantic_hybrid",
+      "status": "completed",
+      "positive_samples": 10,
+      "unrelated_samples": 4,
+      "hit_at_k": 1.0,
+      "macro_recall_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "unrelated_abstention_rate": 1.0,
+      "top_k": 4,
+      "rows": [
+        {
+          "id": "RB-001",
+          "query": "打出来的字看不清，能量读数忽高忽低，先查哪里？",
+          "relevant_ids": [
+            "SOP-LASER-007"
+          ],
+          "retrieved_ids": [
+            "SOP-LASER-007",
+            "MANUAL-LM5000-12",
+            "DOC-029",
+            "DOC-028"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 14.812000008532777
+        },
+        {
+          "id": "RB-002",
+          "query": "保护窗片积灰后，关激光还是带电清洁？",
+          "relevant_ids": [
+            "MANUAL-LM5000-12",
+            "SOP-LASER-007"
+          ],
+          "retrieved_ids": [
+            "MANUAL-LM5000-12",
+            "SOP-LASER-007",
+            "DOC-019",
+            "DOC-027"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 11.688899976434186
+        },
+        {
+          "id": "RB-003",
+          "query": "成品通过率骤降，抽样间隔需压缩到几分钟？",
+          "relevant_ids": [
+            "SOP-QA-015"
+          ],
+          "retrieved_ids": [
+            "SOP-QA-015",
+            "DOC-029",
+            "SOP-MES-004",
+            "DOC-025"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 13.501000008545816
+        },
+        {
+          "id": "RB-004",
+          "query": "需要几个连续合格批才能解除临时加严？",
+          "relevant_ids": [
+            "SOP-QA-015"
+          ],
+          "retrieved_ids": [
+            "SOP-QA-015",
+            "SOP-MES-004",
+            "SOP-LASER-007",
+            "MANUAL-LM5000-12"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 14.016400004038587
+        },
+        {
+          "id": "RB-005",
+          "query": "智能体能否不经主管同意直接改生产设置？",
+          "relevant_ids": [
+            "SOP-MES-004"
+          ],
+          "retrieved_ids": [
+            "SOP-MES-004",
+            "DOC-007",
+            "DOC-028",
+            "DOC-029"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 18.058700021356344
+        },
+        {
+          "id": "RB-006",
+          "query": "谁批准参数修改，日志要记录什么？",
+          "relevant_ids": [
+            "SOP-MES-004"
+          ],
+          "retrieved_ids": [
+            "SOP-MES-004",
+            "DOC-028",
+            "DOC-027",
+            "DOC-022"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 11.21419999981299
+        },
+        {
+          "id": "RB-007",
+          "query": "清洁镜片前需要隔离哪些风险，为什么不能开着光路？",
+          "relevant_ids": [
+            "MANUAL-LM5000-12",
+            "SOP-LASER-007"
+          ],
+          "retrieved_ids": [
+            "MANUAL-LM5000-12",
+            "SOP-LASER-007",
+            "DOC-019",
+            "DOC-017"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 14.86049999948591
+        },
+        {
+          "id": "RB-008",
+          "query": "调整抽检间隔的条件和执行前的审批审计要求分别是什么？",
+          "relevant_ids": [
+            "SOP-QA-015",
+            "SOP-MES-004"
+          ],
+          "retrieved_ids": [
+            "SOP-MES-004",
+            "SOP-QA-015",
+            "DOC-029",
+            "DOC-004"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 12.36560000688769
+        },
+        {
+          "id": "RB-009",
+          "query": "车间粉尘很大，光学保护片多久检查一次？",
+          "relevant_ids": [
+            "MANUAL-LM5000-12"
+          ],
+          "retrieved_ids": [
+            "MANUAL-LM5000-12",
+            "SOP-LASER-007",
+            "DOC-020",
+            "DOC-025"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 11.48090002243407
+        },
+        {
+          "id": "RB-010",
+          "query": "维修后质量暂时变好但还没连续三批达标，能结束加严吗？",
+          "relevant_ids": [
+            "SOP-QA-015"
+          ],
+          "retrieved_ids": [
+            "SOP-QA-015",
+            "SOP-LASER-007",
+            "MANUAL-LM5000-12",
+            "SOP-MES-004"
+          ],
+          "hit": true,
+          "recall": 1.0,
+          "reciprocal_rank": 1.0,
+          "abstained": false,
+          "elapsed_ms": 12.250100000528619
+        },
+        {
+          "id": "RB-011",
+          "query": "明天北京会下雨吗？",
+          "relevant_ids": [],
+          "retrieved_ids": [],
+          "hit": null,
+          "recall": null,
+          "reciprocal_rank": 0,
+          "abstained": true,
+          "elapsed_ms": 10.903299989877269
+        },
+        {
+          "id": "RB-012",
+          "query": "写一首关于月球土豆的诗",
+          "relevant_ids": [],
+          "retrieved_ids": [],
+          "hit": null,
+          "recall": null,
+          "reciprocal_rank": 0,
+          "abstained": true,
+          "elapsed_ms": 10.258299997076392
+        },
+        {
+          "id": "RB-013",
+          "query": "quantum potato on mars",
+          "relevant_ids": [],
+          "retrieved_ids": [],
+          "hit": null,
+          "recall": null,
+          "reciprocal_rank": 0,
+          "abstained": true,
+          "elapsed_ms": 10.504300007596612
+        },
+        {
+          "id": "RB-014",
+          "query": "推荐一款适合周末露营的帐篷",
+          "relevant_ids": [],
+          "retrieved_ids": [],
+          "hit": null,
+          "recall": null,
+          "reciprocal_rank": 0,
+          "abstained": true,
+          "elapsed_ms": 15.770900005009025
+        }
+      ],
+      "embedding_identity": "sentence-transformers:9aeaafff1cbf4b7444f7c4764a1a39c1f1cc0f2a27d6232072f78ae2724e1df4",
+      "dimension": 512,
+      "semantic": true,
+      "source_documents": 30,
+      "index_embedding_ms": 13251.441200001864
+    }
+  ],
+  "limitations": [
+    "Synthetic, manually annotated examples over a small demo knowledge corpus; not a held-out production dataset.",
+    "Measures retrieval IDs only, not LLM factual faithfulness or business task success.",
+    "Local cosine search is not Milvus latency or throughput evidence.",
+    "Threshold is configured once for this comparison; no claim of production calibration."
+  ]
+}

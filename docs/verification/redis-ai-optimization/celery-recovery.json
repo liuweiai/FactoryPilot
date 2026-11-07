@@ -1,0 +1,41 @@
+{
+  "status": "passed",
+  "checks": [
+    {
+      "name": "API accepts202 and retains retryable initial task while broker is down",
+      "passed": true,
+      "response_ms": 55,
+      "publish_attempts": 1
+    },
+    {
+      "name": "Real Celery worker forcibly stopped while holding execution lease",
+      "passed": true,
+      "generation": 1
+    },
+    {
+      "name": "Expired execution lease recovers lost work without consuming business failure budget",
+      "passed": true,
+      "generation": 2,
+      "failure_attempts": 0
+    },
+    {
+      "name": "Approval decision and RESUME intent remain durable while broker is down",
+      "passed": true,
+      "publish_attempts": 1
+    },
+    {
+      "name": "Broker restart resumes approved workflow and creates one maintenance order",
+      "passed": true,
+      "work_orders": 1,
+      "failure_attempts": 0
+    }
+  ],
+  "ports": {
+    "redis": 62871,
+    "agent": 62872
+  },
+  "notes": [
+    "Only isolated synthetic Agent data and a fresh temporary Redis instance are used.",
+    "A temporary test wrapper pauses after lease acquisition; production source contains no failure hook."
+  ]
+}

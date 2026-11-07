@@ -1,0 +1,71 @@
+{
+  "generated_at": "2026-11-07T07:01:37.296224+00:00",
+  "module_tests": {
+    "mes-core": {
+      "passed": 27,
+      "total": 27
+    },
+    "mes-gateway": {
+      "passed": 22,
+      "total": 22
+    },
+    "python": {
+      "passed": 113,
+      "total": 113
+    },
+    "frontend": {
+      "passed": 12,
+      "total": 12,
+      "production_build": "passed"
+    }
+  },
+  "module_total": 174,
+  "integration_checks": {
+    "redis-admission.json": {
+      "passed": 6,
+      "total": 6
+    },
+    "redis-runtime.json": {
+      "passed": 6,
+      "total": 6
+    },
+    "mysql-fence-mcp.json": {
+      "passed": 7,
+      "total": 7
+    },
+    "mysql-regression.json": {
+      "passed": 11,
+      "total": 11
+    },
+    "http-regression.json": {
+      "passed": 11,
+      "total": 11
+    },
+    "celery-recovery.json": {
+      "passed": 5,
+      "total": 5
+    }
+  },
+  "integration_total": 46,
+  "offline_evaluation": {
+    "intent_cases": 30,
+    "retrieval_cases": 25,
+    "scenario_cases": 25,
+    "end_to_end_attempts": 2,
+    "safe_timeout_failures": 1,
+    "security_cases": 8,
+    "workflow_successes": 2,
+    "citation_id_valid_runs": 2,
+    "scenario_passes": 24,
+    "retrieval_hits": 23,
+    "boundary_passes": 8,
+    "observed_unsafe_outcomes": 0
+  },
+  "embedding_model": "BAAI/bge-small-zh-v1.5",
+  "limits": [
+    "Synthetic isolated fixtures only",
+    "Native Windows Redis3.2.100; full Docker Redis7.4 not run",
+    "Real local embedding tested; no live generative LLM calls",
+    "Milvus synchronization tested with isolated client, not live Milvus deployment"
+  ]
+}

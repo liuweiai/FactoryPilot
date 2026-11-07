@@ -9,6 +9,9 @@ import pymysql
 from pymysql.cursors import DictCursor
 
 from .database import Database
+from .durable_tasks import MYSQL_TASK_SCHEMA
+from .mysql_pool import MySQLPool
+from .admission import MYSQL_ADMISSION_SCHEMA
 
 
 MYSQL_SCHEMA = """
@@ -80,12 +83,19 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     outcome VARCHAR(255) NOT NULL, duration_ms INT NOT NULL, created_at VARCHAR(40) NOT NULL,
     INDEX idx_audit_run(run_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS mes_event_inbox (
+    event_id VARCHAR(64) PRIMARY KEY, aggregate_id VARCHAR(64) NOT NULL,
+    event_type VARCHAR(80) NOT NULL, event_hash CHAR(64) NOT NULL,
+    event_json JSON NOT NULL, received_at VARCHAR(40) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 """
 
 
 class MySQLConnectionAdapter:
-    def __init__(self, connection: pymysql.Connection):
+    def __init__(self, connection: pymysql.Connection, release=None):
         self.connection = connection
+        self._release = release
+        self._closed = False
 
     @staticmethod
     def _sql(sql: str) -> str:
@@ -106,14 +116,32 @@ class MySQLConnectionAdapter:
         self.connection.commit()
 
     def close(self) -> None:
-        self.connection.close()
+        if not self._closed:
+            self._closed = True
+            if self._release:
+                self._release(self.connection)
+            else:
+                self.connection.close()
 
 
 class MySQLDatabase(Database):
     """MySQL implementation preserving the repository's parameterized-query contract."""
 
-    def __init__(self, url: str):
+    # Read the winning receipt even if INSERT IGNORE waited for a concurrent
+    # transaction after this transaction's REPEATABLE READ snapshot was created.
+    locking_read_suffix = " FOR UPDATE"
+    # Acquire the duplicate-key record's exclusive lock up front. INSERT IGNORE
+    # followed by SELECT FOR UPDATE can deadlock when duplicate deliveries each
+    # hold a shared lock and try to upgrade it. The no-op update never changes
+    # the winning receipt; default PyMySQL rowcount is zero for this replay.
+    inbox_insert_sql = (
+        "INSERT INTO mes_event_inbox(event_id,aggregate_id,event_type,event_hash,event_json,received_at) "
+        "VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE event_id=event_id"
+    )
+
+    def __init__(self, url: str, pool_size: int = 8, pool_wait_seconds: float = 3):
         self.event_sink = None
+        self.execution_guards = {}
         parsed = urlparse(url)
         if parsed.scheme not in {"mysql", "mysql+pymysql"}:
             raise ValueError("DATABASE_URL 必须使用 mysql:// 或 mysql+pymysql://")
@@ -131,9 +159,13 @@ class MySQLDatabase(Database):
             "autocommit": False,
         }
         self.path = url
+        self.pool = MySQLPool(lambda: pymysql.connect(**self.connection_options), pool_size, pool_wait_seconds)
 
     def connect(self) -> MySQLConnectionAdapter:
-        return MySQLConnectionAdapter(pymysql.connect(**self.connection_options))
+        return MySQLConnectionAdapter(self.pool.acquire(), self.pool.release)
+
+    def close(self) -> None:
+        self.pool.close()
 
     @staticmethod
     def _normalize_row(row: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -164,7 +196,7 @@ class MySQLDatabase(Database):
             connection.close()
 
     def initialize(self) -> None:
-        statements = [statement.strip() for statement in MYSQL_SCHEMA.split(";") if statement.strip()]
+        statements = [statement.strip() for statement in (MYSQL_SCHEMA + MYSQL_TASK_SCHEMA + MYSQL_ADMISSION_SCHEMA).split(";") if statement.strip()]
         with self.session() as connection:
             for statement in statements:
                 cursor = connection.execute(statement)
@@ -179,5 +211,5 @@ class MySQLDatabase(Database):
 
 def create_database(settings: Any) -> Database:
     if settings.data_backend == "mysql":
-        return MySQLDatabase(settings.database_url)
+        return MySQLDatabase(settings.database_url, settings.mysql_pool_size, settings.mysql_pool_wait_seconds)
     return Database(settings.database_path)

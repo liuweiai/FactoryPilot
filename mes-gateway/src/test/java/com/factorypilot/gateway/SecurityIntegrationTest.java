@@ -16,6 +16,23 @@ class SecurityIntegrationTest {
     private WebTestClient client;
 
     @Test
+    void invalidCredentialsHaveExplicitClientErrorsInsteadOfServerFailures(){
+        for(String body:new String[]{"{\"username\":\"supervisor\"}","{\"username\":\"supervisor\",\"password\":null}","{\"username\":\"\",\"password\":\"x\"}",
+                "{\"username\":\"supervisor\",\"password\":\""+String.join("",java.util.Collections.nCopies(73,"x"))+"\"}"}){
+            client.post().uri("/api/auth/login").contentType(MediaType.APPLICATION_JSON).bodyValue(body).exchange()
+                .expectStatus().isBadRequest().expectBody().jsonPath("$.code").isEqualTo("VALIDATION_ERROR").jsonPath("$.traceId").exists();
+        }
+        client.post().uri("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+            .bodyValue("{\"username\":\"supervisor\",\"password\":\"wrong-password\"}").exchange().expectStatus().isUnauthorized();
+    }
+
+    @Test void productionAdvicePreservesExplicitCursorBadRequest(){
+        String cookie=login("operator","operator123");
+        client.get().uri("/api/runs/example/events?after=-1").header(HttpHeaders.COOKIE,cookie).exchange()
+            .expectStatus().isBadRequest().expectBody().jsonPath("$.traceId").exists();
+    }
+
+    @Test
     void supervisorLoginCreatesHttpOnlyCookieAndMeReturnsRoles() {
         String cookie = login("supervisor", "supervisor123");
         client.get().uri("/api/auth/me")
@@ -25,6 +42,14 @@ class SecurityIntegrationTest {
                 .expectBody()
                 .jsonPath("$.username").isEqualTo("supervisor")
                 .jsonPath("$.roles[1]").isEqualTo("SUPERVISOR");
+    }
+
+    @Test void admissionMetricsRequireAdministrator(){
+        client.get().uri("/actuator/metrics").exchange().expectStatus().isUnauthorized();
+        client.get().uri("/actuator/metrics").header(HttpHeaders.COOKIE,login("operator","operator123"))
+            .exchange().expectStatus().isForbidden();
+        client.get().uri("/actuator/metrics").header(HttpHeaders.COOKIE,login("admin","admin123"))
+            .exchange().expectStatus().isOk();
     }
 
     @Test
@@ -62,6 +87,21 @@ class SecurityIntegrationTest {
                 .exchange()
                 .expectStatus().isOk()
                 .expectHeader().exists(HttpHeaders.SET_COOKIE);
+    }
+
+    @Test
+    void internalRoutesAndOperatorWorkOrderCreationAreBlockedAtGateway() {
+        String cookie = login("operator", "operator123");
+        client.post().uri("/api/work-orders").header(HttpHeaders.COOKIE, cookie)
+                .contentType(MediaType.APPLICATION_JSON).bodyValue("{}")
+                .exchange().expectStatus().isForbidden();
+        client.get().uri("/api/outbox").header(HttpHeaders.COOKIE, cookie)
+                .exchange().expectStatus().isForbidden();
+        client.post().uri("/api/internal/mes-events").header(HttpHeaders.COOKIE, cookie)
+                .contentType(MediaType.APPLICATION_JSON).bodyValue("{}")
+                .exchange().expectStatus().isForbidden();
+        client.get().uri("/internal/work-orders").header(HttpHeaders.COOKIE, cookie)
+                .exchange().expectStatus().isForbidden();
     }
 
     private String login(String username, String password) {

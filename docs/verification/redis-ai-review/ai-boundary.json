@@ -1,0 +1,82 @@
+{
+  "generated_at": "2026-11-07T03:43:54.939477+00:00",
+  "scope": "Temporary synthetic SQLite; actual MCP handler function; fake LLM; no HTTP or real model",
+  "checks": {
+    "mcp_approval_scope": {
+      "approved_run_status": "executing",
+      "execution_window": "Approved run, before its first successful inspection action; no prior successful tighten_inspection audit exists.",
+      "approved_plan": [
+        {
+          "tool": "action-mcp.tighten_inspection",
+          "parameters": {
+            "line_id": "LINE-02",
+            "interval_minutes": 10
+          }
+        }
+      ],
+      "called_parameters": {
+        "line_id": "LINE-03",
+        "interval_minutes": 5
+      },
+      "before": {
+        "inspection_interval_minutes": 30
+      },
+      "handler_result": {
+        "status": "updated",
+        "idempotent": false,
+        "line_id": "LINE-03",
+        "before": 30,
+        "after": 5,
+        "approval_id": "APR-FIXTURE"
+      },
+      "after": {
+        "inspection_interval_minutes": 5
+      },
+      "wrong_scope_write_observed": true,
+      "limitation": "Calls actual handler directly; no HTTP authentication/transport test. Trigger requires access to Action MCP and a known approved run ID before its first successful inspection action. A prior successful inspection audit normally makes later calls idempotent replays, so this is not a claim that every completed run can write again."
+    },
+    "empty_llm_hypotheses": {
+      "schema_accepted": [],
+      "graph_error": "IndexError"
+    },
+    "invalid_citations_continue_to_plan": {
+      "hypotheses": [
+        {
+          "cause": "Unsupported fixture claim",
+          "confidence": 0.35,
+          "reasoning": "Unsupported fixture explanation",
+          "evidence_ids": [],
+          "model_source": "offline-fake",
+          "degraded": false
+        }
+      ],
+      "action_plan": {
+        "action_plan": [
+          {
+            "tool": "action-mcp.create_maintenance_order",
+            "title": "创建 P1 光学组件检查工单",
+            "description": "停机并执行能源隔离后，检查/清洁保护镜片，校准焦距与激光功率。",
+            "risk": "medium",
+            "parameters": {
+              "device_id": "DEV-L02-LASER",
+              "priority": "P1"
+            }
+          },
+          {
+            "tool": "action-mcp.tighten_inspection",
+            "title": "将临时抽检周期调整为 10 分钟",
+            "description": "仅修改模拟 MES 线控参数；连续三批良率达到 97% 后恢复。",
+            "risk": "high",
+            "parameters": {
+              "line_id": "LINE-02",
+              "interval_minutes": 10
+            }
+          }
+        ],
+        "risk_level": "high"
+      },
+      "writes_executed": false,
+      "limitation": "Human approval is still required; this probe only demonstrates a plan generated without valid supporting citations."
+    }
+  }
+}

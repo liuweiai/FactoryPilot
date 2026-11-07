@@ -1,6 +1,13 @@
-import type { AuditLog, AuthUser, EvaluationReport, RunDetail, RunSummary } from './types'
+import type { AuditLog, AuthUser, EvaluationReport, RunDetail, RunSummary, WorkOrder, WorkOrderCreate, WorkOrderHistoryPage, WorkOrderPage, WorkOrderStatus, WorkOrderTransition } from './types'
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? ''
+
+export class ApiError extends Error {
+  constructor(public readonly status: number, message: string, public readonly code?: string) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
@@ -10,12 +17,25 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   })
   if (!response.ok) {
     const body = await response.json().catch(() => ({ detail: response.statusText }))
-    throw new Error(body.detail ?? '请求失败')
+    throw new ApiError(response.status, body.message ?? body.detail ?? '请求失败', body.code)
   }
   return response.json() as Promise<T>
 }
 
 export const api = {
+  listWorkOrders: (page = 0, size = 20, status?: WorkOrderStatus) => {
+    const params = new URLSearchParams({ page: String(page), size: String(size) })
+    if (status) params.set('status', status)
+    return request<WorkOrderPage>(`/api/work-orders?${params}`)
+  },
+  getWorkOrder: (id: string) => request<WorkOrder>(`/api/work-orders/${encodeURIComponent(id)}`),
+  workOrderHistory: (id: string, page = 0, size = 20) => request<WorkOrderHistoryPage>(`/api/work-orders/${encodeURIComponent(id)}/history?page=${page}&size=${size}`),
+  createWorkOrder: (body: WorkOrderCreate, key: string) => request<WorkOrder>('/api/work-orders', {
+    method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(body),
+  }),
+  transitionWorkOrder: (id: string, body: WorkOrderTransition, key: string) => request<WorkOrder>(`/api/work-orders/${encodeURIComponent(id)}/transitions`, {
+    method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(body),
+  }),
   login: (username: string, password: string) =>
     request<AuthUser>('/api/auth/login', {
       method: 'POST',
@@ -35,9 +55,10 @@ export const api = {
     return response.json() as Promise<EvaluationReport>
   },
   getRun: (id: string) => request<RunDetail>(`/api/runs/${id}`),
-  createRun: (query: string, lineId = 'LINE-02') =>
+  createRun: (query: string, lineId = 'LINE-02', key?: string) =>
     request<RunSummary>('/api/runs', {
       method: 'POST',
+      headers: key ? { 'Idempotency-Key': key } : undefined,
       body: JSON.stringify({ query, line_id: lineId }),
     }),
   approve: (id: string, approved: boolean, approver: string, comment: string) =>

@@ -37,7 +37,13 @@ def test_silent_write_failure_has_failed_report_and_no_automatic_reexecution(ser
         calls.append("order")
         if fault == "missing_order":
             return {"work_order_id": "WO-NOT-PERSISTED", "status": "created"}
-        return original_order(self, run_id, "DEV-L01-LASER" if fault == "wrong_device" else device_id, *args)
+        result = original_order(self, run_id, device_id, *args)
+        if fault == "wrong_device":
+            # The authorization boundary now rejects wrong parameters before
+            # writing. Simulate a faulty downstream effect after a valid call,
+            # so this test still exercises independent read-back verification.
+            self.database.execute("UPDATE work_orders SET device_id=? WHERE id=?", ("DEV-L01-LASER", result["work_order_id"]))
+        return result
 
     def inspection(self, run_id, line_id, *args):
         calls.append("inspection")

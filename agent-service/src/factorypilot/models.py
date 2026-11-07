@@ -18,6 +18,7 @@ RunStatus = Literal[
     "completed",
     "rejected",
     "failed",
+    "needs_evidence",
 ]
 
 

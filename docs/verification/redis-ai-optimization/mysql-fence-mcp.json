@@ -1,0 +1,48 @@
+{
+  "generated_at": "2026-11-07T06:44:18.211169+00:00",
+  "checks": [
+    {
+      "name": "mysql_concurrent_admission_is_idempotent",
+      "passed": true,
+      "requests": 20,
+      "created": 1
+    },
+    {
+      "name": "mysql_user_capacity_is_atomic",
+      "passed": true,
+      "extra_created": 2,
+      "rejected": 14
+    },
+    {
+      "name": "mysql_java_rejects_stale_generation_before_any_write",
+      "passed": true,
+      "old_generation": 1,
+      "current_generation": 2
+    },
+    {
+      "name": "mysql_java_current_generation_writes_once_and_replays",
+      "passed": true,
+      "orders": 1,
+      "outbox": 1
+    },
+    {
+      "name": "java_rejects_changed_approved_text",
+      "passed": true,
+      "status": 403
+    },
+    {
+      "name": "real_mcp_http_auth_covers_initialize_list_and_call",
+      "passed": true,
+      "rejected_protocol_operations": 3
+    },
+    {
+      "name": "real_mcp_langgraph_approval_to_java_mysql_fenced_write_and_readback",
+      "passed": true,
+      "orders": 1,
+      "authenticated_mcp_services": 3
+    }
+  ],
+  "scope": "Fresh isolated MySQL; real Java HTTP; synthetic read-only Agent callback, no model",
+  "mysql_version": "8.0.26",
+  "passed": true
+}

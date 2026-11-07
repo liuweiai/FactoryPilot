@@ -1,5 +1,17 @@
 # FactoryPilot
 
+**Java＋Agent 业务版本（v0.2）**：新增 Java21 工单业务核心，支持人工建单、并发接单、维修处理、主管验收、事务审计、请求幂等，以及 Outbox/Inbox 事件恢复。原有 Agent 继续负责生产异常取证和诊断；审批后的维修工单由 Java 创建并独立读回验证。
+
+- [新版运行说明](docs/JAVA_AGENT_QUICKSTART.md)
+- [Java 与 Agent 架构、事务和当前边界](docs/JAVA_AGENT_ARCHITECTURE.md)
+- [校招面试与简历准备](docs/CAMPUS_JAVA_INTERVIEW.md)
+- [本轮验证记录](docs/JAVA_AGENT_VERIFICATION.md)
+- [优化交付与最新验证](docs/OPTIMIZATION_RESULTS.md)
+- [Redis与Agent安全、容量和检索优化：最新交付](docs/REDIS_AI_OPTIMIZATION_RESULTS.md)
+- [并发与JVM测量](docs/OPTIMIZATION_CONCURRENCY.md) · [MySQL执行计划与分页](docs/OPTIMIZATION_SQL.md) · [故障恢复](docs/OPTIMIZATION_RECOVERY.md)
+
+Windows 本地演示入口（Java21、Node20+、已安装 Agent 依赖）：`./scripts/run-local.ps1`。该脚本默认使用本地 H2/SQLite 和确定性模型，不依赖 Docker；完整组件环境仍可使用下文 Docker Compose。旧 Word 手册尚未更新 Java 业务核心，以以上新版文档为准。
+
 FactoryPilot 是一个面向 MES 场景的“生产异常诊断与闭环处置 Agent”。它会并行查询生产、质量、告警、维修和知识数据，形成带引用的根因假设；高风险写操作在 LangGraph checkpoint 处暂停，只有具备权限的人员审批后，才会通过受控 MCP 工具执行并生成事故报告。
 
 全部业务数据均为确定性合成数据，不包含实习公司数据。
@@ -10,13 +22,15 @@ FactoryPilot 是一个面向 MES 场景的“生产异常诊断与闭环处置 A
 - **统计证据先于模型推理**：通过确定性程序计算最近 20 个批次良率趋势、异常前后均值变化、工艺参数与缺陷率相关性及告警时间重合，将计算结果作为 RCA 输入，使根因假设有可核查的数据依据。
 - **可追溯的多源知识检索**：融合 Milvus 向量相似度与词法得分检索设备手册和 SOP，并结合 Neo4j 故障路径及 A2A 厂商专家意见补充证据；模型结构化输出经过 Schema 和证据 ID 校验。
 - **人工审批与工具权限双重约束**：Spring Security、JWT 和 RBAC 校验审批权限，LangGraph `interrupt` 在业务写操作前持久化暂停；Action MCP 再次核对服务端审批记录，并执行动作白名单、参数校验和调用审计。
-- **异步调度与持久化恢复**：Celery + Redis 将诊断和审批恢复交给独立 Worker 执行，结合任务锁与 checkpoint 按同一 `run_id` 恢复流程，支持有限重试，避免 HTTP 请求持续等待工作流完成。
+- **异步调度与持久化恢复**：运行创建/审批与任务意图同事务持久化，独立发布器对Celery重试与对账，SQL执行租约与代际保护结合checkpoint恢复；忙租约不消耗业务失败预算，真实Broker中断和worker强杀已验证。
 - **实时进度与执行结果可核查**：React 通过 SSE 展示执行时间线，事件持久化后按游标补发；执行后读回工单和抽检配置，验证不符时生成失败报告与人工核查建议。
 - **评测与交付配套完整**：建立 80 条合成数据回归集，覆盖意图、检索和困难/安全场景，配套 Python、Java 和前端测试、LangSmith 观测入口及 Docker Compose 多服务部署。
 
 ## 项目文档
 
-- [Word 项目说明与面试手册](docs/FactoryPilot项目说明与面试手册.docx)：67 页正式排版版本，整合项目说明、架构图、105 道面试问答和快速复习卡。
+- [项目梳理（Word）](docs/FactoryPilot项目梳理.docx)：36 页，从业务问题到代码实现的完整拆解，含分层架构、16 个节点的执行链路、关键技术专题、工程细节清单与已知限制。
+- [面试手册（Word）](docs/FactoryPilot面试手册.docx)：58 页，103 道题覆盖 12 个模块，每题给出「一句话回答 / 展开要点 / 追问链 / 兜底话术」，附数字速记表与反问清单。
+- [Word 项目说明与面试手册（旧版）](docs/FactoryPilot项目说明与面试手册.docx)：67 页正式排版版本。
 - [详细项目说明](docs/PROJECT_GUIDE.md)：业务背景、技术架构、LangGraph 工作流、统计分析、MCP、RAG、安全、部署、评测、演示脚本与迭代边界。
 - [面试问题与参考答案](docs/INTERVIEW_QA.md)：项目介绍模板，以及 100+ 个架构、Agent、数据分析、RAG、安全、评测和生产化追问题。
 
@@ -119,33 +133,15 @@ docker compose stop
 
 ## 轻量本地开发模式
 
-本地模式使用 SQLite、进程内安全工具和词法检索，不依赖 MySQL/Milvus/MCP Server，但前端仍通过带身份认证的 Java 网关访问。
-建议使用 Python 3.11+、Node.js 18+ 和 Java 8+。
-
-终端 1：
+本地模式使用H2工单库、SQLite诊断库、进程内安全工具和词法检索，不依赖MySQL/Milvus/MCP Server。需要Python3.11+、Node20+和Java21。
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".\agent-service[dev]"
-.\.venv\Scripts\python.exe -m uvicorn factorypilot.main:app --app-dir agent-service --reload --port 8000
+.\scripts\run-local.ps1 -JavaHome 'C:\Program Files\Java\jdk-21'
 ```
 
-终端 2：
-
-```powershell
-cd mes-gateway
-mvn spring-boot:run
-```
-
-终端 3：
-
-```powershell
-cd frontend
-npm install
-npm run dev
-```
-
-打开 <http://localhost:5173>。首次启动会创建 `data/factorypilot.db` 与 `data/checkpoints.db`。
+脚本启动前端、网关、Java工单服务和Agent四个进程。打开 <http://localhost:5173/?view=work-orders>；Ctrl+C停止本次进程。使用独立的 `data/local-agent.db`、`data/local-checkpoints.db` 和 `data/mes-core.mv.db`。更多参数见[运行说明](docs/JAVA_AGENT_QUICKSTART.md)。
 
 ## 配置生产化组件
 
@@ -155,7 +151,7 @@ npm run dev
 | --- | --- | --- |
 | `DATA_BACKEND` | `sqlite` / `mysql` | 业务与审计数据 |
 | `DATABASE_URL` | `mysql://...` | MySQL 连接 |
-| `REDIS_ENABLED` | `true` | 分布式锁、事件唤醒和 A2A 状态缓存 |
+| `REDIS_ENABLED` | `true` | 事件唤醒和A2A状态缓存，执行归属使用SQL租约 |
 | `TASK_QUEUE_BACKEND` | `local` / `celery` | 本地后台任务或 Celery Worker |
 | `CELERY_BROKER_URL` | `redis://redis:6379/1` | 分布式任务 Broker |
 | `KNOWLEDGE_BACKEND` | `lexical` / `milvus` | 知识检索后端 |

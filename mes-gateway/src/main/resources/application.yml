@@ -3,10 +3,35 @@ server:
   shutdown: graceful
 
 spring:
+  redis:
+    url: ${GATEWAY_REDIS_URL:redis://localhost:6379/3}
+    connect-timeout: 500ms
+    timeout: 500ms
   application:
     name: factorypilot-mes-gateway
 
 factorypilot:
+  agent-admission:
+    enabled: ${AGENT_ADMISSION_ENABLED:false}
+    requests: ${AGENT_ADMISSION_REQUESTS:30}
+    window-seconds: ${AGENT_ADMISSION_WINDOW_SECONDS:60}
+    timeout-ms: ${AGENT_ADMISSION_TIMEOUT_MS:500}
+  auth:
+    workers: ${AUTH_WORKERS:2}
+    queue-capacity: ${AUTH_QUEUE_CAPACITY:32}
+    rate-limit-capacity: ${AUTH_RATE_LIMIT_CAPACITY:60}
+    rate-window-seconds: ${AUTH_RATE_WINDOW_SECONDS:60}
+    rate-max-entries: ${AUTH_RATE_MAX_ENTRIES:2048}
+    rate-entry-ttl-seconds: ${AUTH_RATE_ENTRY_TTL_SECONDS:120}
+  proxy:
+    max-in-memory-bytes: ${PROXY_MAX_IN_MEMORY_BYTES:1048576}
+    json-timeout-ms: ${PROXY_JSON_TIMEOUT_MS:10000}
+    connect-timeout-ms: ${PROXY_CONNECT_TIMEOUT_MS:3000}
+    max-connections: ${PROXY_MAX_CONNECTIONS:64}
+    pending-acquires: ${PROXY_PENDING_ACQUIRES:128}
+    sse-max-connections: ${PROXY_SSE_MAX_CONNECTIONS:32}
+  core-service:
+    base-url: ${MES_CORE_URL:http://localhost:8082}
   agent-service:
     base-url: ${AGENT_SERVICE_URL:http://localhost:8000}
     shared-secret: ${GATEWAY_SHARED_SECRET:change-this-in-production}
@@ -16,7 +41,10 @@ factorypilot:
     secure-cookie: ${SECURE_COOKIE:false}
 
 management:
+  health:
+    redis:
+      enabled: ${AGENT_ADMISSION_ENABLED:false}
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics

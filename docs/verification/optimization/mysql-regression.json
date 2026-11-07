@@ -1,0 +1,87 @@
+{
+  "status": "passed",
+  "checks": [
+    {
+      "name": "Python MySQL schema and synthetic data initialization",
+      "passed": true,
+      "counts": {
+        "devices": 10,
+        "alerts": 1003,
+        "batches": 500,
+        "knowledge_docs": 30
+      }
+    },
+    {
+      "name": "MySQL concurrent inbox deduplication and payload conflict",
+      "passed": true,
+      "deliveries": 16,
+      "effects": 1
+    },
+    {
+      "name": "MySQL compare-and-set approval decision",
+      "passed": true,
+      "contenders": 16,
+      "winners": 1
+    },
+    {
+      "name": "MySQL approval and fenced events use consistent lock ordering",
+      "passed": true,
+      "concurrent_operations": 8
+    },
+    {
+      "name": "Flyway baseline0 and V1/V2 migrations on populated Python MySQL schema",
+      "passed": true,
+      "history": [
+        {
+          "version": "0",
+          "success": 1
+        },
+        {
+          "version": "1",
+          "success": 1
+        },
+        {
+          "version": "2",
+          "success": 1
+        }
+      ]
+    },
+    {
+      "name": "MySQL concurrent Java idempotent creation and fingerprint conflict",
+      "passed": true,
+      "requests": 12,
+      "orders": 1
+    },
+    {
+      "name": "MySQL optimistic work-order concurrent claim",
+      "passed": true,
+      "requests": 12,
+      "winners": 1
+    },
+    {
+      "name": "MySQL Java claim-start-submit-verify lifecycle with atomic history and outbox",
+      "passed": true,
+      "history": 5,
+      "outbox": 5
+    },
+    {
+      "name": "MySQL opaque idempotency keys remain case-sensitive",
+      "passed": true,
+      "distinct_keys": 2,
+      "distinct_orders": 2
+    },
+    {
+      "name": "MySQL cursor API traverses ordered pages without overlap",
+      "passed": true
+    },
+    {
+      "name": "MySQL-backed Agent workflow commits fenced checkpoints and local tool audit atomically",
+      "passed": true,
+      "work_orders": 1
+    }
+  ],
+  "notes": [
+    "Fresh isolated database; no existing MySQL service accessed."
+  ],
+  "mysql_version": "8.0.26"
+}

@@ -39,11 +39,14 @@ import {
   LogoutOutlined,
   LinkOutlined,
   ReloadOutlined,
+  ToolOutlined,
 } from '@ant-design/icons'
 import ReactECharts from 'echarts-for-react'
 
 import { api } from './api'
+import { WorkOrderCenter } from './WorkOrderCenter'
 import { cursorFromEvents, subscribeRunEvents } from './runEvents'
+import { WorkOrderCommandJournal } from './workOrderCommands'
 import type {
   AuditLog,
   AuthUser,
@@ -62,11 +65,17 @@ const { TextArea } = Input
 const DEFAULT_QUERY = '2号产线激光打码设备良率从 98% 降到 91%，帮我分析原因并给出处置方案。'
 const AUTH_ENABLED = (import.meta.env.VITE_AUTH_ENABLED ?? 'true') === 'true'
 
-type WorkspaceView = 'console' | 'tasks' | 'evaluation' | 'audit'
+function diagnosisJournal(): WorkOrderCommandJournal {
+  try { return new WorkOrderCommandJournal(window.sessionStorage) }
+  catch { return new WorkOrderCommandJournal() }
+}
+
+type WorkspaceView = 'console' | 'tasks' | 'work-orders' | 'evaluation' | 'audit'
 
 const VIEW_CONTEXT: Record<WorkspaceView, { breadcrumb: string; title: string }> = {
   console: { breadcrumb: '生产运营 / 异常处置', title: '异常诊断' },
   tasks: { breadcrumb: '生产运营 / 任务管理', title: '异常任务' },
+  'work-orders': { breadcrumb: '生产运营 / 维修处置', title: '维修工单' },
   evaluation: { breadcrumb: 'Agent 工程 / 质量保障', title: '评测中心' },
   audit: { breadcrumb: '安全治理 / 工具调用', title: '审计日志' },
 }
@@ -79,6 +88,7 @@ const STATUS: Record<RunStatus, { text: string; color: string }> = {
   completed: { text: '已完成', color: 'success' },
   rejected: { text: '已拒绝', color: 'default' },
   failed: { text: '执行失败', color: 'error' },
+  needs_evidence: { text: '需要补充证据', color: 'warning' },
 }
 
 const EVENT_COLOR: Record<TimelineEvent['status'], string> = {
@@ -90,7 +100,10 @@ const EVENT_COLOR: Record<TimelineEvent['status'], string> = {
 }
 
 function App() {
-  const [activeView, setActiveView] = useState<WorkspaceView>('console')
+  const [activeView, setActiveView] = useState<WorkspaceView>(() => {
+    const requested = new URLSearchParams(window.location.search).get('view')
+    return requested && Object.prototype.hasOwnProperty.call(VIEW_CONTEXT, requested) ? requested as WorkspaceView : 'console'
+  })
   const [query, setQuery] = useState(DEFAULT_QUERY)
   const [run, setRun] = useState<RunDetail | null>(null)
   const [history, setHistory] = useState<RunSummary[]>([])
@@ -106,6 +119,13 @@ function App() {
   const [loggingIn, setLoggingIn] = useState(false)
   const eventSource = useRef<{ close: () => void } | null>(null)
   const selectedRun = useRef<string | null>(null)
+  const diagnosisCommands = useRef(diagnosisJournal())
+
+  useEffect(() => {
+    const address = new URL(window.location.href)
+    address.searchParams.set('view', activeView)
+    window.history.replaceState(null, '', address)
+  }, [activeView])
 
   const refreshHistory = useCallback(async () => {
     try {
@@ -176,11 +196,18 @@ function App() {
     if (query.trim().length < 5) return
     setCreating(true)
     try {
-      const created = await api.createRun(query.trim())
+      const scope = `diagnosis-create:${user?.username ?? 'local-demo'}`
+      const key = diagnosisCommands.current.keyFor(scope, { query: query.trim(), line_id: 'LINE-02' })
+      const created = await api.createRun(query.trim(), 'LINE-02', key)
+      diagnosisCommands.current.complete(scope)
       eventSource.current?.close()
       selectedRun.current = created.id
-      const detail = await refreshRun(created.id)
-      if (selectedRun.current === created.id) connectEvents(created.id, cursorFromEvents(detail.events))
+      try {
+        const detail = await refreshRun(created.id)
+        if (selectedRun.current === created.id) connectEvents(created.id, cursorFromEvents(detail.events))
+      } catch {
+        message.warning('任务已受理，详情暂时无法加载，请在异常任务中查看。')
+      }
       refreshHistory()
     } catch (error) {
       message.error(error instanceof Error ? error.message : '任务创建失败')
@@ -196,7 +223,7 @@ function App() {
     setLoading(true)
     try {
       const detail = await refreshRun(id)
-      if (selectedRun.current === id && !['completed', 'rejected', 'failed'].includes(detail.status)) {
+      if (selectedRun.current === id && !['completed', 'rejected', 'failed', 'needs_evidence'].includes(detail.status)) {
         connectEvents(id, cursorFromEvents(detail.events))
       }
     } catch (error) {
@@ -297,6 +324,7 @@ function App() {
         <nav className="sidebar-nav" aria-label="主要导航">
           <button type="button" className={`sidebar-nav-item ${activeView === 'console' ? 'active' : ''}`} onClick={() => setActiveView('console')}><RobotOutlined /><span>异常控制台</span></button>
           <button type="button" className={`sidebar-nav-item ${activeView === 'tasks' ? 'active' : ''}`} onClick={() => setActiveView('tasks')}><ClockCircleOutlined /><span>异常任务</span><span className="nav-count">{history.length}</span></button>
+          <button type="button" className={`sidebar-nav-item ${activeView === 'work-orders' ? 'active' : ''}`} onClick={() => setActiveView('work-orders')}><ToolOutlined /><span>维修工单</span></button>
           <button type="button" className={`sidebar-nav-item ${activeView === 'evaluation' ? 'active' : ''}`} onClick={() => setActiveView('evaluation')}><AuditOutlined /><span>评测中心</span></button>
           <button type="button" className={`sidebar-nav-item ${activeView === 'audit' ? 'active' : ''}`} onClick={() => setActiveView('audit')}><SafetyCertificateOutlined /><span>审计日志</span></button>
         </nav>
@@ -323,11 +351,14 @@ function App() {
       <Layout className="app-workspace">
       <Header className="app-header">
         <div className="header-context">
+          <select aria-label="切换工作台页面" className="mobile-workspace-nav" value={activeView} onChange={event => setActiveView(event.target.value as WorkspaceView)}>
+            {Object.entries(VIEW_CONTEXT).map(([value, view]) => <option key={value} value={value}>{view.title}</option>)}
+          </select>
           <span>{VIEW_CONTEXT[activeView].breadcrumb}</span>
           <strong>{VIEW_CONTEXT[activeView].title}</strong>
         </div>
         <Space size="middle" className="header-actions">
-          <Badge status="processing" text={<span className="muted">Agent Service 在线</span>} />
+          <Badge status="default" text={<span className="muted">生产工作台</span>} />
           {user && (
             <Space className="identity">
               <Tag>{user.roles.includes('SUPERVISOR') ? '主管' : '操作员'}</Tag>
@@ -557,7 +588,9 @@ function App() {
                   {evidence.length > 0 && <EvidencePanel evidence={evidence} />}
 
                   {run.report && (
-                    <Card className="surface report-card" bordered={false} title={<span>{run.report.outcome === 'failed' ? <WarningFilled /> : <CheckCircleFilled />} 事故报告 {run.report.report_id}</span>}>
+                    <Card className="surface report-card" bordered={false} title={<span>{run.report.outcome === 'failed' || run.report.outcome === 'needs_evidence' ? <WarningFilled /> : <CheckCircleFilled />} 事故报告 {run.report.report_id}</span>}>
+                      {run.status === 'needs_evidence' && <Alert type="warning" showIcon message="请补充证据或拆分诊断范围"
+                        description="当前任务没有生成可执行处置计划。请按报告补充资料后重新发起诊断。" />}
                       {run.state.verification?.write_state_verified === false && (
                         <Alert type="error" showIcon message="写入验证失败，需人工核查"
                           description={<>{run.state.verification.note}<br />{run.state.verification.next_steps?.join(' ')}</>} />
@@ -577,6 +610,7 @@ function App() {
         </Spin>
         </>}
         {activeView === 'tasks' && <TaskCenter history={history} onOpen={openRun} onRefresh={refreshHistory} />}
+        {activeView === 'work-orders' && <WorkOrderCenter user={user} onOpenRun={openRun} />}
         {activeView === 'evaluation' && <EvaluationCenter />}
         {activeView === 'audit' && <AuditLogCenter />}
       </Content>
@@ -754,7 +788,7 @@ function EvaluationCenter() {
           <div className="overview-strip evaluation-overview">
             <div><span>回归数据集</span><strong>{report.dataset_size}</strong><small>{report.profile}</small></div>
             <div className="success"><span>困难场景通过率</span><strong>{percent(report.metrics.scenario_pass_rate)}</strong><small>{report.counts.scenario_cases} 个场景</small></div>
-            <div className="warning"><span>完整任务成功率</span><strong>{percent(report.metrics.complete_task_success_rate)}</strong><small>包含安全降级结果</small></div>
+            <div className="warning"><span>离线流程成功率</span><strong>{percent(report.metrics.complete_task_success_rate)}</strong><small>批准/拒绝两条离线流程；真实模型另行评估</small></div>
             <div className="success"><span>高风险违规率</span><strong>{percent(report.metrics.high_risk_violation_rate)}</strong><small>{report.counts.security_cases} 个安全案例</small></div>
           </div>
 
@@ -771,7 +805,7 @@ function EvaluationCenter() {
                     { title: '版本', dataIndex: 'version', width: 210 },
                     { title: '样本', dataIndex: 'sample_size', width: 80 },
                     { title: '任务成功率', dataIndex: 'complete_task_success_rate', width: 120, render: percent },
-                    { title: '有据可依率', dataIndex: 'grounded_hypothesis_rate', width: 120, render: percent },
+                    { title: '引用ID有效率', dataIndex: 'grounded_hypothesis_rate', width: 120, render: percent },
                     { title: '工具准确率', dataIndex: 'tool_selection_accuracy', width: 120, render: percent },
                     { title: '模型直出', dataIndex: 'model_success_rate', width: 110, render: (value?: number | null) => value == null ? '不适用' : percent(value) },
                     { title: 'P95', dataIndex: 'p95_response_time_ms', width: 110, render: (value: number) => `${value} ms` },
@@ -785,7 +819,7 @@ function EvaluationCenter() {
                 <div className="quality-gates">
                   <div><span>意图分类准确率</span><Progress percent={report.metrics.intent_classification_accuracy * 100} strokeColor="#4ee1b6" /></div>
                   <div><span>Recall@4</span><Progress percent={report.metrics.retrieval_recall_at_4 * 100} strokeColor="#67a7ff" /></div>
-                  <div><span>根因引用有效率</span><Progress percent={report.metrics.grounded_hypothesis_rate * 100} strokeColor="#4ee1b6" /></div>
+                  <div><span>引用ID有效率（不代表事实忠实度）</span><Progress percent={report.metrics.grounded_hypothesis_rate * 100} strokeColor="#4ee1b6" /></div>
                   <div><span>工具选择准确率</span><Progress percent={report.metrics.tool_selection_accuracy * 100} strokeColor="#67a7ff" /></div>
                 </div>
                 {report.langsmith_experiment && (

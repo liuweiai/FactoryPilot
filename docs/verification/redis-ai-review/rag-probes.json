@@ -1,0 +1,37 @@
+{
+  "scope": "isolated offline fault probes, not real Milvus acceptance",
+  "corpus_document_count": 30,
+  "unrelated_query": {
+    "query": "火星基地离子发动机燃料配方",
+    "returned_count": 4,
+    "results": [
+      {
+        "id": "SOP-LASER-007",
+        "title": "激光打码质量异常处置 SOP",
+        "score": 0.63
+      },
+      {
+        "id": "MANUAL-LM5000-12",
+        "title": "LM-5000 激光打码机维护手册",
+        "score": 0.63
+      },
+      {
+        "id": "SOP-QA-015",
+        "title": "制程质量加严检验规范",
+        "score": 0.54
+      },
+      {
+        "id": "SOP-MES-004",
+        "title": "MES 异常停线与恢复规范",
+        "score": 0.54
+      }
+    ],
+    "observation": "lexical backend returns domain documents despite no matching business question"
+  },
+  "milvus_startup_fail_open": {
+    "configured_fail_open": true,
+    "injected_fault": "MilvusClient initialization ConnectionError",
+    "raised_exception": "ConnectionError",
+    "observation": "constructor fails before search fallback can run"
+  }
+}

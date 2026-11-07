@@ -1,0 +1,32 @@
+{
+  "recorded_at_utc": "2026-11-07T03:43:20.152651+00:00",
+  "method": "dependency fault injection using actual coordinator/SSE/A2A handler code",
+  "limits": "No real Redis server, process kill, browser reconnect or production load was exercised.",
+  "startup_disconnect": {
+    "client_is_none": true,
+    "factory_calls_initial": 1,
+    "factory_calls_after_publish": 1,
+    "health_ping": false
+  },
+  "sse_runtime_disconnect": {
+    "generator_exception": "ConnectionError",
+    "subscription_closed": true,
+    "fell_back_to_database_polling": false
+  },
+  "strict_notification_failure_after_sql_commit": {
+    "redis_fail_open": false,
+    "first_request_http_status": 500,
+    "same_payload_retry_http_status": 500,
+    "persisted_runs_after_client_retry": 2,
+    "durable_start_task_statuses": [
+      "PENDING",
+      "PENDING"
+    ]
+  },
+  "a2a_sync_redis_event_loop": {
+    "injected_redis_get_seconds": 0.25,
+    "heartbeat_target_seconds": 0.01,
+    "heartbeat_actual_seconds": 0.262713
+  },
+  "passed_assertions": true
+}

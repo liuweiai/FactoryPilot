@@ -2,53 +2,172 @@ from __future__ import annotations
 
 import hmac
 import json
+import logging
+import time
 import uuid
+from collections import OrderedDict
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from redis import Redis
+from redis.asyncio import Redis
+from redis.asyncio.retry import Retry
+from redis.backoff import NoBackoff
+from redis.exceptions import RedisError
 
-from ..config import get_settings
+from ..config import Settings, get_settings
 
 
 settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    try:
+        yield
+    finally:
+        await store.aclose()
+
+
 app = FastAPI(
     title="LM-5000 Equipment Vendor Expert Agent",
     version="1.0.0",
     description="Independent A2A equipment-vendor expert for FactoryPilot",
+    lifespan=lifespan,
 )
 
 
+class TaskStoreUnavailable(RuntimeError):
+    pass
+
+
+class TaskTooLarge(ValueError):
+    pass
+
+
+_UNAVAILABLE = object()
+
+
 class VendorTaskStore:
-    def __init__(self):
-        self.memory: dict[str, dict[str, Any]] = {}
+    """Short-lived read-only diagnostic tasks, with explicit local degradation.
+
+    Local fallback is process-local and capped; it is not a durable business
+    ledger. Java/SQL still owns work orders, approvals and execution leases.
+    """
+
+    def __init__(self, configuration: Settings | None = None):
+        self.settings = configuration or settings
+        self.memory: OrderedDict[str, tuple[float, str]] = OrderedDict()
         self.redis: Redis | None = None
-        if settings.redis_enabled:
-            try:
-                self.redis = Redis.from_url(settings.redis_url, decode_responses=True)
-                self.redis.ping()
-            except Exception:
-                if not settings.redis_fail_open:
-                    raise
-                self.redis = None
-
-    def get(self, task_id: str) -> dict[str, Any] | None:
-        if self.redis:
-            raw = self.redis.get(f"{settings.redis_key_prefix}:a2a:task:{task_id}")
-            return json.loads(raw) if raw else None
-        return self.memory.get(task_id)
-
-    def put(self, task: dict[str, Any]) -> None:
-        if self.redis:
-            self.redis.setex(
-                f"{settings.redis_key_prefix}:a2a:task:{task['id']}",
-                86400,
-                json.dumps(task, ensure_ascii=False),
+        self.mode = "redis_unchecked" if self.settings.redis_enabled else "memory_local"
+        self._next_retry = 0.0
+        if self.settings.redis_enabled:
+            self.redis = Redis.from_url(
+                self.settings.redis_url,
+                decode_responses=True,
+                max_connections=self.settings.redis_max_connections,
+                socket_connect_timeout=self.settings.redis_connect_timeout_seconds,
+                socket_timeout=self.settings.redis_socket_timeout_seconds,
+                retry=Retry(NoBackoff(), 0),
             )
-        else:
-            self.memory[task["id"]] = task
+
+    def _key(self, task_id: str) -> str:
+        return f"{self.settings.redis_key_prefix.rstrip(':')}:a2a:task:{task_id}"
+
+    def _decode(self, raw: str) -> dict[str, Any]:
+        if len(raw.encode("utf-8")) > self.settings.vendor_task_max_bytes:
+            raise TaskStoreUnavailable("Stored vendor task exceeds its size budget")
+        try:
+            task = json.loads(raw)
+        except (TypeError, ValueError) as exc:
+            raise TaskStoreUnavailable("Stored vendor task is invalid") from exc
+        if not isinstance(task, dict) or not isinstance(task.get("id"), str):
+            raise TaskStoreUnavailable("Stored vendor task is invalid")
+        return task
+
+    async def _call(self, method: str, *args, **kwargs):
+        if self.redis is None:
+            return _UNAVAILABLE
+        if time.monotonic() < self._next_retry:
+            if not self.settings.redis_fail_open:
+                raise TaskStoreUnavailable("Vendor task store temporarily unavailable")
+            self.mode = "memory_degraded"
+            return _UNAVAILABLE
+        try:
+            result = await getattr(self.redis, method)(*args, **kwargs)
+            self.mode = "redis"
+            return result
+        except (RedisError, OSError) as exc:
+            self._next_retry = time.monotonic() + self.settings.redis_retry_interval_seconds
+            self.mode = "memory_degraded" if self.settings.redis_fail_open else "redis_unavailable"
+            logging.getLogger(__name__).warning("Vendor Redis task store unavailable")
+            if not self.settings.redis_fail_open:
+                raise TaskStoreUnavailable("Vendor task store temporarily unavailable") from exc
+            return _UNAVAILABLE
+
+    def _prune(self):
+        current = time.monotonic()
+        for key, (expires, _value) in list(self.memory.items()):
+            if expires <= current:
+                del self.memory[key]
+
+    def _memory_get(self, task_id: str) -> dict[str, Any] | None:
+        self._prune()
+        item = self.memory.get(task_id)
+        if item is None:
+            return None
+        self.memory.move_to_end(task_id)
+        return self._decode(item[1])
+
+    async def get(self, task_id: str) -> dict[str, Any] | None:
+        raw = await self._call("get", self._key(task_id))
+        if raw is not _UNAVAILABLE and raw is not None:
+            return self._decode(raw)
+        local = self._memory_get(task_id)
+        if local is not None and self.settings.redis_enabled:
+            self.mode = "memory_degraded"
+        return local
+
+    async def put(self, task: dict[str, Any]) -> dict[str, Any]:
+        encoded = json.dumps(task, ensure_ascii=False, separators=(",", ":"))
+        if len(encoded.encode("utf-8")) > self.settings.vendor_task_max_bytes:
+            raise TaskTooLarge("Vendor task exceeds its size budget")
+        # NX keeps concurrent replays from overwriting the original result or
+        # extending its retention window. Return the authoritative winner.
+        written = await self._call("set", self._key(task["id"]), encoded,
+                                   ex=self.settings.vendor_task_ttl_seconds, nx=True)
+        if written is not _UNAVAILABLE:
+            if written:
+                return self._decode(encoded)
+            existing = await self.get(task["id"])
+            if existing is None:
+                raise TaskStoreUnavailable("Vendor task expired during concurrent replay; retry")
+            return existing
+        existing = self._memory_get(task["id"])
+        if existing is not None:
+            return existing
+        while len(self.memory) >= self.settings.vendor_task_max_entries:
+            self.memory.popitem(last=False)
+        self.memory[task["id"]] = (time.monotonic() + self.settings.vendor_task_ttl_seconds, encoded)
+        return self._decode(encoded)
+
+    async def check(self):
+        await self._call("ping")
+        self._prune()
+
+    async def aclose(self):
+        if self.redis is not None:
+            await self.redis.aclose()
+
+    def metadata(self) -> dict[str, Any]:
+        return {
+            "mode": self.mode,
+            "degraded": self.mode == "memory_degraded",
+            "scope": "process" if self.mode.startswith("memory") else "shared",
+            "ttl_seconds": self.settings.vendor_task_ttl_seconds,
+        }
 
 
 store = VendorTaskStore()
@@ -131,8 +250,13 @@ def diagnose(context: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok", "agent": "lm5000-vendor-expert", "protocol": "A2A-0.3.0"}
+async def health():
+    try:
+        await store.check()
+    except TaskStoreUnavailable:
+        return JSONResponse(status_code=503, content={"status": "unavailable", "storage": store.metadata()})
+    return {"status": "degraded" if store.mode == "memory_degraded" else "ok",
+            "agent": "lm5000-vendor-expert", "protocol": "A2A-0.3.0", "storage": store.metadata()}
 
 
 @app.get("/.well-known/agent-card.json")
@@ -173,33 +297,66 @@ async def a2a(request: Request):
     supplied = request.headers.get("authorization", "")
     if token and not hmac.compare_digest(supplied, f"Bearer {token}"):
         return rpc_error(None, -32001, "Unauthorized", 401)
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > settings.vendor_task_max_bytes:
+            return rpc_error(None, -32602, "A2A request exceeds its size budget", 413)
+        raw.extend(chunk)
     try:
-        body = await request.json()
-    except Exception:
+        body = json.loads(raw)
+    except (TypeError, ValueError):
         return rpc_error(None, -32700, "Parse error")
+    if not isinstance(body, dict):
+        return rpc_error(None, -32600, "Invalid Request")
     request_id = body.get("id")
     if body.get("jsonrpc") != "2.0" or not body.get("method"):
         return rpc_error(request_id, -32600, "Invalid Request")
+    params = body.get("params", {})
+    if not isinstance(params, dict):
+        return rpc_error(request_id, -32602, "params must be an object")
+    try:
+        return await handle_rpc(body["method"], params, request_id)
+    except TaskStoreUnavailable:
+        return rpc_error(request_id, -32002, "Vendor task store temporarily unavailable", 503)
+    except TaskTooLarge:
+        return rpc_error(request_id, -32602, "Vendor task exceeds its size budget", 413)
 
-    if body["method"] == "tasks/get":
-        task_id = str(body.get("params", {}).get("id") or body.get("params", {}).get("taskId") or "")
-        task = store.get(task_id)
+
+def task_response(request_id: Any, task: dict[str, Any]):
+    return {"jsonrpc": "2.0", "id": request_id,
+            "result": {**task, "metadata": {**task.get("metadata", {}), "storage": store.metadata()}}}
+
+
+async def handle_rpc(method: str, params: dict[str, Any], request_id: Any):
+    if method == "tasks/get":
+        task_id = str(params.get("id") or params.get("taskId") or "")
+        if not task_id or len(task_id) > 128:
+            return rpc_error(request_id, -32602, "A valid task id is required")
+        task = await store.get(task_id)
         if not task:
             return rpc_error(request_id, -32001, "Task not found")
-        return {"jsonrpc": "2.0", "id": request_id, "result": task}
+        return task_response(request_id, task)
 
-    if body["method"] != "message/send":
+    if method != "message/send":
         return rpc_error(request_id, -32601, "Method not found")
-    message = body.get("params", {}).get("message", {})
+    message = params.get("message", {})
+    if not isinstance(message, dict):
+        return rpc_error(request_id, -32602, "message must be an object")
     message_id = str(message.get("messageId", ""))
-    if not message_id or message.get("role") != "user":
-        return rpc_error(request_id, -32602, "messageId and user role are required")
+    parts = message.get("parts", [])
+    if (not message_id or len(message_id) > 128 or message.get("role") != "user"
+            or not isinstance(parts, list) or not all(isinstance(part, dict) for part in parts)):
+        return rpc_error(request_id, -32602, "Valid messageId, user role and parts are required")
 
     task_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"factorypilot-vendor:{message_id}"))
-    existing = store.get(task_id)
+    existing = await store.get(task_id)
     if existing:
-        return {"jsonrpc": "2.0", "id": request_id, "result": existing}
+        if existing.get("history") != [message]:
+            return rpc_error(request_id, -32602, "messageId conflicts with an existing request", 409)
+        return task_response(request_id, existing)
     context = extract_context(message)
+    if not isinstance(context.get("alarm_codes", []), list):
+        return rpc_error(request_id, -32602, "alarm_codes must be an array")
     result = diagnose(context)
     task = {
         "id": task_id,
@@ -214,8 +371,10 @@ async def a2a(request: Request):
         ],
         "history": [message],
     }
-    store.put(task)
-    return {"jsonrpc": "2.0", "id": request_id, "result": task}
+    stored = await store.put(task)
+    if stored.get("history") != [message]:
+        return rpc_error(request_id, -32602, "messageId conflicts with an existing request", 409)
+    return task_response(request_id, stored)
 
 
 def main() -> None:

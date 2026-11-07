@@ -32,6 +32,9 @@ dev = [
 llm = [
   "langchain-openai>=1,<2",
 ]
+semantic = [
+  "sentence-transformers>=3,<6",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]

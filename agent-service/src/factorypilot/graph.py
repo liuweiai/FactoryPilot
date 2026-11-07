@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import json
 import operator
+import re
 from typing import Annotated, Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
-from .analysis_engine import RcaEngine
+from .analysis_engine import RcaEngine, validated_hypotheses
 from .a2a.client import DisabledVendorExpertClient, VendorExpertClient
 from .database import Database
 from .models import utc_now
@@ -40,6 +41,7 @@ class AgentState(TypedDict, total=False):
     action_results: list[dict[str, Any]]
     verification: dict[str, Any]
     report: dict[str, Any]
+    evidence_assessment: dict[str, Any]
 
 
 class FactoryPilotGraph:
@@ -79,10 +81,15 @@ class FactoryPilotGraph:
         builder.add_node("verify", self.verify_result)
         builder.add_node("verification_failed", self.handle_verification_failure)
         builder.add_node("report", self.generate_report)
+        builder.add_node("needs_evidence", self.request_more_evidence)
 
         builder.add_edge(START, "triage")
-        for node in ("mes_data", "alarm_data", "maintenance_data", "knowledge_data"):
-            builder.add_edge("triage", node)
+        collectors = ("mes_data", "alarm_data", "maintenance_data", "knowledge_data")
+        builder.add_conditional_edges(
+            "triage",
+            lambda state: ["needs_evidence"] if state.get("evidence_assessment", {}).get("status") == "scope_requires_split" else list(collectors),
+            {node: node for node in (*collectors, "needs_evidence")},
+        )
         builder.add_edge(
             ["mes_data", "alarm_data", "maintenance_data", "knowledge_data"],
             "statistical_analysis",
@@ -90,9 +97,8 @@ class FactoryPilotGraph:
         builder.add_edge("statistical_analysis", "graph_knowledge")
         builder.add_edge("statistical_analysis", "vendor_expert")
         builder.add_edge(["graph_knowledge", "vendor_expert"], "rca")
-        builder.add_edge("rca", "plan")
+        builder.add_conditional_edges("rca", lambda state: "plan" if state["evidence_assessment"]["status"] == "ready" else "needs_evidence")
         builder.add_edge("plan", "approval")
-        builder.add_edge("execute", "verify")
         builder.add_conditional_edges(
             "verify",
             lambda state: "report" if state["verification"]["write_state_verified"] else "verification_failed",
@@ -101,6 +107,7 @@ class FactoryPilotGraph:
         builder.add_edge("verification_failed", "report")
         builder.add_edge("reject", "report")
         builder.add_edge("report", END)
+        builder.add_edge("needs_evidence", END)
         return builder.compile(checkpointer=checkpointer)
 
     def _event(
@@ -122,6 +129,20 @@ class FactoryPilotGraph:
         anomaly_type, severity = classify_anomaly(query)
         device_id = f"DEV-L{state['line_id'][-2:]}-LASER"
         result = {"anomaly_type": anomaly_type, "severity": severity, "device_id": device_id}
+        # Only explicit line/device references count; yield percentages must not
+        # become line numbers. Extract LINE-XX independently from Chinese forms.
+        lines = {f"LINE-{int(number):02d}" for number in re.findall(r"LINE[- ]?(\d{1,2})\b", query, flags=re.I)} | {
+            f"LINE-{int(number):02d}" for number in re.findall(r"(\d{1,2})号(?:产)?线", query)
+        }
+        devices = set(re.findall(r"DEV-L\d{2}-[A-Z0-9-]+", query.upper()))
+        multiple = len(lines) > 1 or len(devices) > 1 or bool(re.search(r"多设备|多产线|多台设备|两台|两条产线|多个设备|多条产线", query))
+        mismatch = bool(lines and lines != {state["line_id"]}) or bool(devices and devices != {device_id})
+        if multiple or mismatch:
+            result["evidence_assessment"] = {
+                "status": "scope_requires_split", "reasons": ["multiple_or_mismatched_scope"],
+                "requested_line": state["line_id"], "detected_lines": sorted(lines), "detected_devices": sorted(devices),
+                "next_steps": ["请按单产线、单设备拆成独立任务，并确认表单产线与问题中的范围一致。"],
+            }
         self.database.update_run(state["run_id"], status="running", severity=severity)
         self._event(
             state,
@@ -203,7 +224,7 @@ class FactoryPilotGraph:
 
     def collect_knowledge_data(self, state: AgentState) -> dict[str, Any]:
         self._event(state, "knowledge_data", "SOP / 手册检索", "running", "knowledge-mcp 正在执行混合检索与重排")
-        documents = self.knowledge.search(state["run_id"], state["query"] + " 光路 镜片 审批", 4)
+        documents = self.knowledge.search(state["run_id"], state["query"], 4)
         evidence = [
             {
                 "id": f"DOC-{doc['id']}",
@@ -399,29 +420,78 @@ class FactoryPilotGraph:
 
     def root_cause_analysis(self, state: AgentState) -> dict[str, Any]:
         self._event(state, "rca", "根因分析", "running", "RCAAgent 正在构建跨数据源证据链并校验置信度")
-        hypotheses = self.rca_engine.analyze(state)
+        result = self.rca_engine.analyze(state)
+        hypotheses = validated_hypotheses(result, state.get("evidence", []))
+        metadata = getattr(result, "metadata", {})
+        knowledge_available = bool(state.get("documents"))
+        policy_texts = [document.get("content", "") for document in state.get("documents", [])]
+        inspection_policy = any("抽检" in text and "10分钟" in text.replace(" ", "") for text in policy_texts)
+        maintenance_policy = any(any(word in text for word in ("镜片", "光路")) and any(word in text for word in ("隔离", "停机")) for text in policy_texts)
+        sufficient_statistics = state.get("production_analysis", {}).get("evidence_quality", {}).get("sufficient", False)
+        reasons = []
+        if not hypotheses:
+            reasons.append("empty_or_uncited_hypotheses")
+        if not sufficient_statistics:
+            reasons.append("insufficient_production_evidence")
+        if not state.get("device_context"):
+            reasons.append("missing_device_context")
+        if not knowledge_available:
+            reasons.append("knowledge_missing_for_controlled_action")
+        elif not (inspection_policy and maintenance_policy):
+            reasons.append("missing_applicable_action_policy")
+        primary = hypotheses[0] if hypotheses else {}
+        if primary and primary.get("confidence", 0) < 0.5:
+            reasons.append("low_confidence")
+        if primary and not any(word in primary.get("cause", "") for word in ("镜片", "光路", "光学", "激光")):
+            reasons.append("unsupported_action_family")
+        assessment = {
+            "status": "needs_evidence" if reasons else "ready", "reasons": reasons,
+            "knowledge_available": knowledge_available, "diagnosis_available": bool(hypotheses),
+            "inspection_policy_available": inspection_policy, "maintenance_policy_available": maintenance_policy,
+            "valid_hypothesis_count": len(hypotheses), "citation_id_validation": "passed" if hypotheses else "failed",
+            "faithfulness": "not_evaluated", "model": metadata,
+            "next_steps": ["补充设备/批次取证及适用版本SOP，核实根因后再提交处置。"] if reasons else [],
+        }
         degraded = bool(hypotheses and hypotheses[0].get("degraded"))
         if degraded:
             detail = (
                 "外部模型暂时不可用，已降级为确定性证据规则；"
                 f"形成 {len(hypotheses)} 个根因假设，处置前仍需人工审批"
             )
-        else:
+        elif hypotheses:
             detail = (
-                f"形成 {len(hypotheses)} 个有据可依的根因假设，"
+                f"形成 {len(hypotheses)} 个带有效引用ID的根因假设，"
                 f"首要假设置信度 {hypotheses[0]['confidence']:.0%}"
             )
+        else:
+            detail = "未得到具有有效引用的根因假设，需要补充取证；不会生成写操作计划。"
         self._event(
             state,
             "rca",
             "根因分析",
             "completed",
             detail,
-            {"hypotheses": hypotheses, "degraded": degraded},
+            {"hypotheses": hypotheses, "degraded": degraded, "evidence_assessment": assessment},
         )
-        return {"hypotheses": hypotheses}
+        return {"hypotheses": hypotheses, "evidence_assessment": assessment}
+
+    def request_more_evidence(self, state: AgentState) -> dict[str, Any]:
+        assessment = state.get("evidence_assessment", {})
+        report = {
+            "report_id": f"IR-{state['run_id'][:8].upper()}", "generated_at": utc_now(),
+            "incident": state["query"], "scope": {"line_id": state["line_id"], "device_id": state.get("device_id")},
+            "outcome": "needs_evidence", "evidence_assessment": assessment,
+            "hypotheses": state.get("hypotheses", []), "actions": [],
+            "conclusion": "当前证据或任务范围不足以支持自动处置，请补充取证或拆分任务后重新提交。",
+            "data_notice": "本报告由 FactoryPilot 使用模拟 MES 数据生成。",
+        }
+        self.database.update_run(state["run_id"], status="needs_evidence", report_json=json.dumps(report, ensure_ascii=False))
+        self._event(state, "needs_evidence", "需要补充证据或拆分任务", "completed", report["conclusion"], assessment)
+        return {"action_plan": [], "action_results": [], "report": report}
 
     def create_action_plan(self, state: AgentState) -> dict[str, Any]:
+        if state.get("evidence_assessment", {}).get("status") != "ready":
+            raise ValueError("Controlled actions require a ready evidence assessment")
         self._event(state, "plan", "处置方案与风险评估", "running", "ActionAgent 正在生成最小权限处置计划")
         plan = [
             {
@@ -429,7 +499,11 @@ class FactoryPilotGraph:
                 "title": "创建 P1 光学组件检查工单",
                 "description": "停机并执行能源隔离后，检查/清洁保护镜片，校准焦距与激光功率。",
                 "risk": "medium",
-                "parameters": {"device_id": state["device_id"], "priority": "P1"},
+                "parameters": {
+                    "device_id": state["device_id"], "priority": "P1",
+                    "title": f"检查 {state['line_id']} 激光设备光学组件",
+                    "description": "停机并执行能源隔离后，检查并清洁保护镜片，校准焦距与激光功率；使用标准样件验证后记录结果。",
+                },
             },
             {
                 "tool": "action-mcp.tighten_inspection",
@@ -445,8 +519,14 @@ class FactoryPilotGraph:
         return {"action_plan": plan, "risk_level": risk_level}
 
     def request_approval(self, state: AgentState) -> Command:
-        self.database.update_run(state["run_id"], status="awaiting_approval")
-        self._event(state, "approval", "等待人工审批", "waiting", "工作流已持久化暂停；拒绝时不会执行任何写操作", {"risk_level": state["risk_level"], "actions": state["action_plan"]})
+        existing_approval = (self.database.get_run(state["run_id"]) or {}).get("approval")
+        phase = "awaiting_approval" if not existing_approval else "executing" if existing_approval.get("approved") else "running"
+        self.database.update_run(
+            state["run_id"], status=phase,
+            state_json=json.dumps(dict(state), ensure_ascii=False, default=str),
+        )
+        if not existing_approval:
+            self._event(state, "approval", "等待人工审批", "waiting", "工作流已持久化暂停；拒绝时不会执行任何写操作", {"risk_level": state["risk_level"], "actions": state["action_plan"]})
         decision = interrupt(
             {
                 "run_id": state["run_id"],
@@ -455,34 +535,68 @@ class FactoryPilotGraph:
                 "actions": state["action_plan"],
             }
         )
+        durable = (self.database.get_run(state["run_id"]) or {}).get("approval") or {}
+        # The SQL approval transaction owns decision identity and the plan hash.
+        # The resume payload cannot erase or substitute those persisted fields.
+        if durable.get("approval_id") != decision.get("approval_id"):
+            raise ValueError("Resume decision does not match the durable approval")
         approval = {
-            "approval_id": decision.get("approval_id"),
-            "approved": bool(decision.get("approved")),
-            "approver": decision.get("approver", ""),
-            "comment": decision.get("comment", ""),
-            "decided_at": utc_now(),
+            "approval_id": durable.get("approval_id"),
+            "approved": durable.get("approved") is True,
+            "approver": durable.get("approver", ""),
+            "comment": durable.get("comment", ""),
+            "decided_at": durable.get("decided_at") or utc_now(),
+            "plan_hash": durable.get("plan_hash"),
+            "plan_version": durable.get("plan_version"),
         }
-        self.database.update_run(state["run_id"], approval_json=json.dumps(approval, ensure_ascii=False))
+        self.database.update_run(state["run_id"], status="executing" if approval["approved"] else "running",
+                                 approval_json=json.dumps(approval, ensure_ascii=False))
         return Command(update={"approval": approval}, goto="execute" if approval["approved"] else "reject")
 
-    def execute_actions(self, state: AgentState) -> dict[str, Any]:
+    @staticmethod
+    def _has_canonical_plan(state):
+        expected = {
+            "action-mcp.create_maintenance_order": {"device_id", "priority", "title", "description"},
+            "action-mcp.tighten_inspection": {"line_id", "interval_minutes"},
+        }
+        plan = state.get("action_plan")
+        if not isinstance(plan, list) or len(plan) != len(expected):
+            return False
+        found = set()
+        for action in plan:
+            if not isinstance(action, dict) or action.get("tool") not in expected:
+                return False
+            parameters = action.get("parameters")
+            if not isinstance(parameters, dict) or set(parameters) != expected[action["tool"]]:
+                return False
+            found.add(action["tool"])
+        return found == set(expected)
+
+    def execute_actions(self, state: AgentState) -> Command:
+        if state.get("evidence_assessment", {}).get("status") != "ready" or not self._has_canonical_plan(state):
+            assessment = dict(state.get("evidence_assessment", {}))
+            assessment.update(status="needs_evidence", reasons=["legacy_or_incomplete_approved_plan"],
+                              next_steps=["旧任务缺少完整证据评估或规范动作参数，请新建诊断并重新审批；不会自动修改已审批计划。"])
+            return Command(update={"evidence_assessment": assessment}, goto="needs_evidence")
         self.database.update_run(state["run_id"], status="executing")
         self._event(state, "execute", "执行受控业务工具", "running", "审批已验证，action-mcp 按白名单参数执行")
         approval = state["approval"]
-        order = self.actions.create_maintenance_order(
-            state["run_id"],
-            state["device_id"],
-            "P1",
-            "检查 2号线激光打码机光学组件",
-            "检查并清洁保护镜片，校准焦距与激光功率；使用标准样件验证后记录结果。",
-            approval,
-        )
-        inspection = self.actions.tighten_inspection(
-            state["run_id"], state["line_id"], 10, approval
-        )
-        results = [order, inspection]
-        self._event(state, "execute", "执行受控业务工具", "completed", f"已创建工单 {order['work_order_id']}，抽检周期已调整为 10 分钟", {"results": results})
-        return {"action_results": results}
+        results = []
+        for action in state["action_plan"]:
+            parameters = action["parameters"]
+            if action["tool"] == "action-mcp.create_maintenance_order":
+                results.append(self.actions.create_maintenance_order(
+                    state["run_id"], parameters["device_id"], parameters["priority"],
+                    parameters["title"], parameters["description"], approval,
+                ))
+            elif action["tool"] == "action-mcp.tighten_inspection":
+                results.append(self.actions.tighten_inspection(
+                    state["run_id"], parameters["line_id"], parameters["interval_minutes"], approval,
+                ))
+            else:
+                raise ValueError("Unsupported controlled action")
+        self._event(state, "execute", "执行受控业务工具", "completed", f"已执行 {len(results)} 项经审批的受控动作", {"results": results})
+        return Command(update={"action_results": results}, goto="verify")
 
     def reject_actions(self, state: AgentState) -> dict[str, Any]:
         self._event(state, "execute", "执行受控业务工具", "skipped", "审批被拒绝，未调用任何写工具", {"approval": state["approval"]})
@@ -490,10 +604,7 @@ class FactoryPilotGraph:
 
     def verify_result(self, state: AgentState) -> dict[str, Any]:
         self._event(state, "verify", "处理结果验证", "running", "读取模拟工单与线控参数，并生成三批验证窗口")
-        order = self.database.fetch_one(
-            "SELECT * FROM work_orders WHERE run_id=? AND device_id=? ORDER BY created_at DESC",
-            (state["run_id"], state["device_id"]),
-        )
+        order = self.actions.get_maintenance_order(state["run_id"], state["device_id"])
         control = self.database.fetch_one("SELECT * FROM line_controls WHERE line_id=?", (state["line_id"],))
         failures = []
         if not order:

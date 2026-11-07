@@ -1,0 +1,2 @@
+-> Limit/Offset: 50/40000 row(s)  (cost=6871.45 rows=50) (actual time=55.973..56.051 rows=50 loops=1)
+    -> Index lookup on mes_work_orders using ix_mes_orders_status_created (status='CREATED'; iterate backwards)  (cost=6871.45 rows=47767) (actual time=0.156..55.033 rows=40050 loops=1)

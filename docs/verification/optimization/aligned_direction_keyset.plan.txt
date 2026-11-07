@@ -1,0 +1,2 @@
+-> Limit: 50 row(s)  (cost=10251.65 rows=50) (actual time=0.129..0.144 rows=50 loops=1)
+    -> Index range scan on mes_work_orders using ix_mes_orders_status_created, with index condition: ((mes_work_orders.`status` = 'CREATED') and ((mes_work_orders.created_at < 1762300802500) or ((mes_work_orders.created_at = 1762300802500) and (mes_work_orders.id < 'WO-04b50ac9-2b23-4762-f47b-380c6e44d571'))))  (cost=10251.65 rows=47768) (actual time=0.129..0.140 rows=50 loops=1)

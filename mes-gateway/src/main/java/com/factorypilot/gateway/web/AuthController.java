@@ -1,7 +1,11 @@
 package com.factorypilot.gateway.web;
 
 import com.factorypilot.gateway.config.SecurityProperties;
-import com.factorypilot.gateway.security.DemoIdentityService;
+import com.factorypilot.gateway.security.AuthAdmissionService;
+import org.springframework.web.server.ServerWebExchange;
+import javax.validation.Valid;
+import javax.validation.constraints.NotBlank;
+import javax.validation.constraints.Size;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -18,19 +22,20 @@ import java.util.*;
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
-    private final DemoIdentityService identities;
+    private final AuthAdmissionService admission;
     private final JwtEncoder encoder;
     private final SecurityProperties properties;
 
-    public AuthController(DemoIdentityService identities, JwtEncoder encoder, SecurityProperties properties) {
-        this.identities = identities;
+    public AuthController(AuthAdmissionService admission, JwtEncoder encoder, SecurityProperties properties) {
+        this.admission = admission;
         this.encoder = encoder;
         this.properties = properties;
     }
 
     @PostMapping("/login")
-    public Mono<ResponseEntity<Map<String, Object>>> login(@RequestBody LoginRequest request) {
-        return Mono.justOrEmpty(identities.authenticate(request.getUsername(), request.getPassword()))
+    public Mono<ResponseEntity<Map<String, Object>>> login(@Valid @RequestBody LoginRequest request, ServerWebExchange exchange) {
+        String peer=exchange.getRequest().getRemoteAddress()==null?"unknown":exchange.getRequest().getRemoteAddress().getAddress().getHostAddress();
+        return admission.authenticate(request.getUsername(), request.getPassword(),peer)
                 .map(user -> {
                     Instant now = Instant.now();
                     JwtClaimsSet claims = JwtClaimsSet.builder()
@@ -77,7 +82,9 @@ public class AuthController {
     }
 
     public static class LoginRequest {
+        @NotBlank @Size(max=100)
         private String username;
+        @NotBlank @Size(max=72)
         private String password;
         public String getUsername() { return username; }
         public void setUsername(String username) { this.username = username; }

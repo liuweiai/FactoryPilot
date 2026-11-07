@@ -63,6 +63,7 @@ button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px
   padding: 0 24px; line-height: normal; background: rgba(17, 22, 29, .96); border-bottom: 1px solid #242d38;
 }
 .header-context { display: grid; gap: 2px; }
+.mobile-workspace-nav { display: none; }
 .header-context span { color: #6f7a89; font-size: 10px; }
 .header-context strong { color: #eef1f5; font-size: 15px; font-weight: 600; }
 .header-actions { white-space: nowrap; }
@@ -239,6 +240,59 @@ button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px
 .app-content .ant-btn { font-weight: 550; }
 .surface .ant-card-head-title > span { display: inline-flex; align-items: center; gap: 7px; }
 .surface .ant-list-split .ant-list-item { border-bottom-color: #2b3643; }
+
+.workorder-intro { display: flex; align-items: center; gap: 36px; padding: 20px 22px; background: linear-gradient(110deg, #15263c, #161d27 65%); border: 1px solid #30435a; border-radius: 8px; }
+.workorder-intro > div { display: flex; align-items: center; gap: 12px; }
+.workorder-intro .anticon { color: #7db6ff; font-size: 22px; }
+.workorder-intro > div > span { display: grid; gap: 3px; color: #93a4ba; font-size: 11px; }
+.workorder-intro strong { color: #e8eef7; font-size: 22px; font-weight: 600; }
+.workorder-intro .workorder-flow { gap: 12px; margin-left: auto; }
+.workorder-flow span { color: #a8b9cd !important; font-size: 11px !important; }
+.workorder-flow i { color: #5f7895; font-style: normal; }
+.workorder-view .page-title-row .ant-btn-primary { color: #fff; background: #2563eb; border-color: #3b82f6; }
+.workorder-filter .ant-select-selector { color: #c8d3e0 !important; background: #131a23 !important; border-color: #3a4859 !important; border-radius: 5px !important; }
+.workorder-filter .ant-select-arrow, .workorder-filter .ant-select-clear { color: #93a4b8; background: transparent; }
+.workorder-drawer .ant-drawer-content, .workorder-drawer .ant-drawer-header { color: #d5deea; background: #121a25; }
+.workorder-drawer .ant-drawer-header { border-bottom-color: #2c3a4a; }
+.workorder-drawer .ant-drawer-title, .workorder-drawer .ant-drawer-close { color: #dce4ee; }
+.workorder-drawer .ant-drawer-body { padding: 25px; }
+.workorder-drawer h3.ant-typography, .workorder-drawer h5.ant-typography { color: #e6edf6; }
+.workorder-detail-heading h3.ant-typography { margin-top: 12px; margin-bottom: 5px; font-size: 22px; line-height: 1.5; }
+.workorder-id { color: #8393a7 !important; font: 11px ui-monospace, Consolas, monospace; word-break: break-all; }
+.workorder-description { margin-top: 28px; }
+.workorder-description .ant-descriptions-item-label { color: #8495ac; font-size: 12px; }
+.workorder-description .ant-descriptions-item-content { color: #d3dce8; font-size: 12px; }
+.workorder-long-copy { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; }
+.workorder-actions { margin: 12px 0 30px; padding: 18px 0; border-top: 1px solid #2b3949; border-bottom: 1px solid #2b3949; }
+.workorder-actions .ant-typography-secondary { color: #94a3b8; font-size: 12px; }
+.workorder-actions .ant-btn:not(.ant-btn-primary) { color: #c5d0df; background: #1b2736; border-color: #405066; }
+.workorder-actions .ant-btn-dangerous:not(.ant-btn-primary) { color: #fc929a; border-color: #813d47; }
+.workorder-history h5.ant-typography { margin-bottom: 24px; font-size: 14px; }
+.workorder-history .ant-timeline-item-tail { border-color: #35485f; }
+.workorder-history .ant-timeline-item-head { background: #121a25; }
+.workorder-history-title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.workorder-history-title strong { color: #dfe8f5; font-size: 12px; }
+.workorder-history-title span { color: #8496ad; font-size: 11px; }
+.workorder-history p { margin: 6px 0; color: #a6b3c5; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.workorder-history small { color: #687e99; font-size: 10px; }
+.workorder-notice { margin-bottom: 20px; }
+.workorder-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.workorder-modal .ant-modal-body { padding-bottom: 28px; }
+.workorder-modal .ant-form-item:last-child { margin-bottom: 4px; }
+
+@media (max-width: 960px) {
+  .mobile-workspace-nav { display: block; max-width: 170px; padding: 4px 8px; color: #e5e7eb; background: #1b2736; border: 1px solid #3b4b60; border-radius: 5px; font-size: 12px; }
+  .header-context > strong { display: none; }
+  .workorder-intro { gap: 25px; flex-wrap: wrap; }
+  .workorder-intro .workorder-flow { width: 100%; margin-left: 0; padding-top: 6px; }
+}
+@media (max-width: 480px) {
+  .workorder-intro { padding: 16px; gap: 22px; }
+  .workorder-flow { justify-content: space-between; }
+  .workorder-intro .workorder-flow { gap: 4px; }
+  .workorder-form-row { grid-template-columns: 1fr; gap: 0; }
+  .workorder-drawer .ant-drawer-body { padding: 20px 16px; }
+}
 
 @media (max-width: 1280px) {
   .command-panel { grid-template-columns: 1fr; gap: 14px; }

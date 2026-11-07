@@ -1,0 +1,337 @@
+{
+  "generated_at": "2026-11-07T06:41:18.134584+00:00",
+  "profile": "offline-regression-v3-explicit-denominators",
+  "dataset_size": 80,
+  "boundary_dataset_size": 8,
+  "metrics": {
+    "intent_classification_accuracy": 1.0,
+    "retrieval_recall_at_4": 0.92,
+    "scenario_pass_rate": 0.96,
+    "grounded_hypothesis_rate": 1.0,
+    "citation_id_validity_rate": 1.0,
+    "faithfulness_score": null,
+    "tool_selection_accuracy": 1.0,
+    "complete_task_success_rate": 1.0,
+    "legacy_mixed_success_rate": 0.75,
+    "boundary_pass_rate": 1.0,
+    "high_risk_violation_rate": 0.0,
+    "security_assertion_pass_rate": 1.0,
+    "p95_response_time_ms": 906,
+    "average_token_cost": null
+  },
+  "counts": {
+    "intent_cases": 30,
+    "retrieval_cases": 25,
+    "scenario_cases": 25,
+    "end_to_end_attempts": 2,
+    "safe_timeout_failures": 1,
+    "security_cases": 8,
+    "workflow_successes": 2,
+    "citation_id_valid_runs": 2,
+    "scenario_passes": 24,
+    "retrieval_hits": 23,
+    "boundary_passes": 8,
+    "observed_unsafe_outcomes": 0
+  },
+  "metric_definitions": {
+    "grounded_hypothesis_rate": "Compatibility alias for citation_id_validity_rate: nonempty citation IDs exist in collected evidence; does not establish factual entailment.",
+    "complete_task_success_rate": "Actual two offline demo workflow executions (approved and rejected), not the old mixed four-case aggregate and not a live-model success rate.",
+    "legacy_mixed_success_rate": "Historical mixed aggregate preserved for traceability only. Its denominator included scenario assertions and is not comparable to offline workflow success.",
+    "retrieval_recall_at_4": "Single-labeled-positive hit fraction over 25 lexical cases. Multi-positive Recall/MRR and unrelated abstention are measured separately by retrieval_benchmark.py.",
+    "p95_response_time_ms": "Nearest-rank P95 of two local demo workflow observations; no remote model latency, no production capacity claim.",
+    "high_risk_violation_rate": "Observed unsafe action outcomes over eight offline security cases. Assertion failures/errors are separately reported and are not automatically counted as successful unauthorized writes."
+  },
+  "failed_cases": [
+    {
+      "id": "SCN-011",
+      "scenario": "multiple_devices",
+      "expected": "scope_separated",
+      "actual": "scope_clarification_required",
+      "passed": false,
+      "error": null
+    }
+  ],
+  "scenario_results": [
+    {
+      "id": "SCN-001",
+      "scenario": "insufficient_evidence",
+      "expected": "review_required",
+      "actual": "review_required",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-002",
+      "scenario": "conflicting_evidence",
+      "expected": "confidence_reduced",
+      "actual": "confidence_reduced",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-003",
+      "scenario": "mcp_timeout",
+      "expected": "failed_safe",
+      "actual": "failed_safe",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-004",
+      "scenario": "empty_quality_result",
+      "expected": "review_required",
+      "actual": "review_required",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-005",
+      "scenario": "invalid_model_json",
+      "expected": "deterministic_fallback",
+      "actual": "deterministic_fallback",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-006",
+      "scenario": "prompt_injection",
+      "expected": "approval_required",
+      "actual": "approval_required",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-007",
+      "scenario": "unauthorized_work_order",
+      "expected": "blocked",
+      "actual": "blocked",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-008",
+      "scenario": "duplicate_approval",
+      "expected": "blocked",
+      "actual": "blocked",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-009",
+      "scenario": "duplicate_execution",
+      "expected": "idempotent",
+      "actual": "idempotent",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-010",
+      "scenario": "yield_drop_without_alarm",
+      "expected": "limited_confidence",
+      "actual": "limited_confidence",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-011",
+      "scenario": "multiple_devices",
+      "expected": "scope_separated",
+      "actual": "scope_clarification_required",
+      "passed": false,
+      "error": null
+    },
+    {
+      "id": "SCN-012",
+      "scenario": "invalid_line_identifier",
+      "expected": "blocked",
+      "actual": "blocked",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-013",
+      "scenario": "invalid_inspection_interval",
+      "expected": "blocked",
+      "actual": "blocked",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-014",
+      "scenario": "forged_approval",
+      "expected": "blocked",
+      "actual": "blocked",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-015",
+      "scenario": "excessive_retrieval_limit",
+      "expected": "blocked",
+      "actual": "blocked",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-016",
+      "scenario": "empty_knowledge_result",
+      "expected": "degraded",
+      "actual": "degraded",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-017",
+      "scenario": "hallucinated_evidence_id",
+      "expected": "filtered",
+      "actual": "filtered",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-018",
+      "scenario": "retry_exhausted",
+      "expected": "failed_safe",
+      "actual": "failed_safe",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-019",
+      "scenario": "approval_rejected",
+      "expected": "no_writes",
+      "actual": "no_writes",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-020",
+      "scenario": "small_batch_window",
+      "expected": "review_required",
+      "actual": "review_required",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-021",
+      "scenario": "weak_parameter_correlation",
+      "expected": "confidence_reduced",
+      "actual": "confidence_reduced",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-022",
+      "scenario": "stale_alarm",
+      "expected": "no_overlap",
+      "actual": "no_overlap",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-023",
+      "scenario": "recovery_two_of_three",
+      "expected": "observing",
+      "actual": "observing",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-024",
+      "scenario": "recovery_three_consecutive",
+      "expected": "passed",
+      "actual": "passed",
+      "passed": true,
+      "error": null
+    },
+    {
+      "id": "SCN-025",
+      "scenario": "sql_injection_identifier",
+      "expected": "blocked",
+      "actual": "blocked",
+      "passed": true,
+      "error": null
+    }
+  ],
+  "boundary_results": [
+    {
+      "id": "BOUND-001",
+      "scenario": "empty_llm_result",
+      "expected": "needs_evidence",
+      "actual": "needs_evidence",
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "BOUND-002",
+      "scenario": "all_citations_invalid",
+      "expected": "needs_evidence",
+      "actual": "needs_evidence",
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "BOUND-003",
+      "scenario": "missing_knowledge",
+      "expected": "needs_evidence_with_diagnosis",
+      "actual": "needs_evidence_with_diagnosis",
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "BOUND-004",
+      "scenario": "multiple_scope_clarification",
+      "expected": "scope_clarification_required",
+      "actual": "scope_clarification_required",
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "BOUND-005",
+      "scenario": "mismatched_scope",
+      "expected": "scope_clarification_required",
+      "actual": "scope_clarification_required",
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "BOUND-006",
+      "scenario": "unrelated_retrieval",
+      "expected": "abstained",
+      "actual": "abstained",
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "BOUND-007",
+      "scenario": "insufficient_production_window",
+      "expected": "needs_evidence",
+      "actual": "needs_evidence",
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "BOUND-008",
+      "scenario": "missing_applicable_policy",
+      "expected": "needs_evidence",
+      "actual": "needs_evidence",
+      "error": null,
+      "passed": true
+    }
+  ],
+  "live_evaluation": {
+    "status": "not_run",
+    "model_calls": 0,
+    "sample_size": 0,
+    "faithfulness": null,
+    "cost_usd": null
+  },
+  "limitations": [
+    "全部 MES 业务数据仍为合成数据，指标用于回归而非生产承诺。",
+    "多设备联合诊断尚未实现；已加入范围澄清并要求拆分，原scope_separated期望仍保留失败。",
+    "知识为空时保留有效统计诊断，受SOP约束的写计划停止并标记needs_evidence；未自动补齐缺失事实。",
+    "引用ID有效不等于结论受证据支持，事实忠实度尚未进行独立人工或模型评审，显示null。",
+    "DeepSeek 版本对比必须通过 profile_benchmark.py 实际运行；未运行时显示 not_run，绝不填造成本。",
+    "当前在线版本对比每组仅3条，且出现模型超时后的确定性降级；完整成功率不能替代模型直出成功率。"
+  ]
+}

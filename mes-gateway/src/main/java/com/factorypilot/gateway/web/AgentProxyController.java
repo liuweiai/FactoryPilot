@@ -8,37 +8,53 @@ import org.springframework.security.core.Authentication;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import com.factorypilot.gateway.config.ProxyProperties;
 
 @RestController
 @RequestMapping("/api/runs")
 public class AgentProxyController {
+    private com.factorypilot.gateway.security.AgentAdmissionService admission;
     private final WebClient agentClient;
+    private final WebClient sseClient;
+    private final JsonProxy proxy;
 
     public AgentProxyController(WebClient agentWebClient) {
-        this.agentClient = agentWebClient;
+        this(agentWebClient,agentWebClient,new JsonProxy(new ProxyProperties()));
     }
+    @Autowired
+    public AgentProxyController(@Qualifier("agentWebClient") WebClient agentWebClient,
+            @Qualifier("agentSseWebClient") WebClient sseClient,JsonProxy proxy,
+            com.factorypilot.gateway.security.AgentAdmissionService admission){this(agentWebClient,sseClient,proxy);this.admission=admission;}
+    public AgentProxyController(WebClient agentWebClient,WebClient sseClient,JsonProxy proxy){this.agentClient=agentWebClient;this.sseClient=sseClient;this.proxy=proxy;}
 
     @PostMapping
-    public Mono<ResponseEntity<String>> createRun(@RequestBody Map<String, Object> body) {
-        return agentClient.post().uri("/api/runs").contentType(MediaType.APPLICATION_JSON)
-                .bodyValue(body).exchangeToMono(this::forwardJson);
+    public Mono<ResponseEntity<String>> createRun(@RequestBody Map<String, Object> body,
+            @org.springframework.web.bind.annotation.RequestHeader(value="Idempotency-Key",required=false) String key,
+            Authentication authentication) {
+        String actor=authentication.getName();
+        if(key!=null && (key.length()>128 || !key.matches("[!-~]+")))
+            return Mono.error(new GatewayException(org.springframework.http.HttpStatus.BAD_REQUEST,"INVALID_IDEMPOTENCY_KEY","Invalid Idempotency-Key"));
+        Mono<Void> accepted=admission==null?Mono.empty():admission.admit(actor);
+        return accepted.then(Mono.defer(()->proxy.forward(agentClient.post().uri("/api/runs")
+                .header("X-Actor-Id",actor).headers(headers->{if(key!=null)headers.set("Idempotency-Key",key);})
+                .contentType(MediaType.APPLICATION_JSON).bodyValue(body),"agent")));
     }
 
     @GetMapping
     public Mono<ResponseEntity<String>> listRuns(@RequestParam(defaultValue = "30") int limit) {
-        return agentClient.get().uri(builder -> builder.path("/api/runs").queryParam("limit", limit).build())
-                .exchangeToMono(this::forwardJson);
+        return proxy.forward(agentClient.get().uri(builder -> builder.path("/api/runs").queryParam("limit", limit).build()),"agent");
     }
 
     @GetMapping("/{runId}")
     public Mono<ResponseEntity<String>> getRun(@PathVariable String runId) {
-        return agentClient.get().uri("/api/runs/{id}", runId).exchangeToMono(this::forwardJson);
+        return proxy.forward(agentClient.get().uri("/api/runs/{id}", runId),"agent");
     }
 
     @PostMapping("/{runId}/approval")
@@ -48,8 +64,8 @@ public class AgentProxyController {
             Authentication authentication
     ) {
         body.put("approver", authentication.getName());
-        return agentClient.post().uri("/api/runs/{id}/approval", runId)
-                .contentType(MediaType.APPLICATION_JSON).bodyValue(body).exchangeToMono(this::forwardJson);
+        return proxy.forward(agentClient.post().uri("/api/runs/{id}/approval", runId)
+                .contentType(MediaType.APPLICATION_JSON).bodyValue(body),"agent");
     }
 
     @GetMapping(value = "/{runId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -59,7 +75,7 @@ public class AgentProxyController {
             @RequestHeader(value = "Last-Event-ID", required = false) String lastEventId
     ) {
         long cursor = resolveEventCursor(after, lastEventId);
-        return agentClient.get()
+        return sseClient.get()
                 .uri(builder -> builder.path("/api/runs/{id}/events").queryParam("after", cursor).build(runId))
                 .accept(MediaType.TEXT_EVENT_STREAM)
                 .retrieve()
@@ -83,9 +99,4 @@ public class AgentProxyController {
         return Math.max(after, cursor);
     }
 
-    private Mono<ResponseEntity<String>> forwardJson(ClientResponse response) {
-        return response.bodyToMono(String.class).defaultIfEmpty("")
-                .map(body -> ResponseEntity.status(response.statusCode())
-                        .contentType(MediaType.APPLICATION_JSON).body(body));
-    }
 }

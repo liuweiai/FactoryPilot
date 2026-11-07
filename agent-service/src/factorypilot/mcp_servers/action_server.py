@@ -5,11 +5,14 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from ..tools import SafeActionTools, ToolValidationError
+from ..config import get_settings
+from ..java_work_orders import create_work_order_client
 from .common import create_database, run_server
 
 
 database = create_database()
-tools = SafeActionTools(database)
+tools = SafeActionTools(database, create_work_order_client(get_settings()),
+                        require_execution_lease=True, require_durable_approval=True)
 mcp = MCPServer(
     "factorypilot-action-mcp",
     version="0.1.0",
@@ -39,6 +42,7 @@ def create_maintenance_order(
     priority: str,
     title: str,
     description: str,
+    execution: dict[str, Any],
 ) -> dict[str, Any]:
     """在服务端复核人工审批后创建维修工单。"""
     return tools.create_maintenance_order(
@@ -48,14 +52,21 @@ def create_maintenance_order(
         title,
         description,
         _server_verified_approval(run_id),
+        execution,
     )
 
 
 @mcp.tool(structured_output=True)
-def tighten_inspection(run_id: str, line_id: str, interval_minutes: int) -> dict[str, Any]:
+def get_maintenance_order(run_id: str, device_id: str) -> dict[str, Any] | None:
+    """读取工单权威存储，供执行后的独立回读验证使用。"""
+    return tools.get_maintenance_order(run_id, device_id)
+
+
+@mcp.tool(structured_output=True)
+def tighten_inspection(run_id: str, line_id: str, interval_minutes: int, execution: dict[str, Any]) -> dict[str, Any]:
     """在服务端复核人工审批后调整模拟产线抽检周期。"""
     return tools.tighten_inspection(
-        run_id, line_id, interval_minutes, _server_verified_approval(run_id)
+        run_id, line_id, interval_minutes, _server_verified_approval(run_id), execution
     )
 
 

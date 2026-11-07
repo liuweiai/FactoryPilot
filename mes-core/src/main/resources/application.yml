@@ -1,0 +1,44 @@
+server:
+  port: ${CORE_PORT:8082}
+  shutdown: graceful
+spring:
+  application:
+    name: factorypilot-mes-core
+  datasource:
+    url: ${CORE_DATABASE_URL:jdbc:h2:file:./data/mes-core;MODE=MySQL;DB_CLOSE_ON_EXIT=FALSE;WRITE_DELAY=0}
+    username: ${CORE_DATABASE_USER:sa}
+    password: ${CORE_DATABASE_PASSWORD:}
+    hikari:
+      maximum-pool-size: 12
+      connection-timeout: 5000
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    baseline-version: 0
+    locations: classpath:db/migration,classpath:db/vendor/{vendor}
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+factorypilot:
+  enforce-execution-fence: ${CORE_ENFORCE_EXECUTION_FENCE:false}
+  jwt-secret: ${JWT_SECRET:factorypilot-demo-jwt-secret-change-me-2026}
+  core-secret: ${CORE_SHARED_SECRET:factorypilot-demo-core-secret-change-me}
+  gateway-secret: ${GATEWAY_SHARED_SECRET:change-this-in-production}
+  agent-url: ${AGENT_SERVICE_URL:http://localhost:8000}
+  max-page-offset: ${CORE_MAX_PAGE_OFFSET:10000}
+  outbox:
+    enabled: ${CORE_OUTBOX_ENABLED:true}
+    poll-ms: ${CORE_OUTBOX_POLL_MS:1000}
+    max-attempts: ${CORE_OUTBOX_MAX_ATTEMPTS:8}
+    lease-seconds: ${CORE_OUTBOX_LEASE_SECONDS:30}
+    workers: ${CORE_OUTBOX_WORKERS:4}
+    batch-size: ${CORE_OUTBOX_BATCH_SIZE:20}
+    shutdown-seconds: ${CORE_OUTBOX_SHUTDOWN_SECONDS:10}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: never

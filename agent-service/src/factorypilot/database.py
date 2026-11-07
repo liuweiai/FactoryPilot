@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import hashlib
+import logging
 import random
 import sqlite3
 from contextlib import contextmanager
@@ -9,6 +11,8 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from .models import TimelineEvent, utc_now
+from .durable_tasks import DurableTaskRepository, SQLITE_TASK_SCHEMA, RunLeaseLost, now_ms
+from .admission import AdmissionRepository, SQLITE_ADMISSION_SCHEMA
 
 
 SCHEMA = """
@@ -146,18 +150,34 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS mes_event_inbox (
+    event_id TEXT PRIMARY KEY,
+    aggregate_id TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    event_hash TEXT NOT NULL,
+    event_json TEXT NOT NULL,
+    received_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_alerts_device_time ON alerts(device_id, occurred_at DESC);
 CREATE INDEX IF NOT EXISTS idx_batches_line_time ON batches(line_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_events_run_id ON run_events(run_id, id);
 """
 
 
-class Database:
+class Database(DurableTaskRepository, AdmissionRepository):
     """Small SQLite repository used by the self-contained demo profile."""
+
+    locking_read_suffix = ""
+    inbox_insert_sql = (
+        "INSERT OR IGNORE INTO mes_event_inbox(event_id,aggregate_id,event_type,event_hash,event_json,received_at) "
+        "VALUES (?,?,?,?,?,?)"
+    )
 
     def __init__(self, path: Path | str):
         self.path = str(path)
         self.event_sink: Callable[[dict[str, Any]], None] | None = None
+        self.execution_guards = {}
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
 
     def set_event_sink(
@@ -183,6 +203,8 @@ class Database:
     def initialize(self) -> None:
         with self.session() as connection:
             connection.executescript(SCHEMA)
+            connection.executescript(SQLITE_TASK_SCHEMA)
+            connection.executescript(SQLITE_ADMISSION_SCHEMA)
             count = connection.execute("SELECT COUNT(*) FROM devices").fetchone()[0]
             if count == 0:
                 self._seed(connection)
@@ -387,7 +409,7 @@ class Database:
 
     def execute(self, sql: str, parameters: tuple[Any, ...] = ()) -> None:
         with self.session() as connection:
-            connection.execute(sql, parameters)
+            connection.execute(sql, parameters).close()
 
     def fetch_one(self, sql: str, parameters: tuple[Any, ...] = ()) -> dict[str, Any] | None:
         with self.session() as connection:
@@ -401,10 +423,12 @@ class Database:
 
     def create_run(self, run_id: str, query: str, line_id: str) -> None:
         now = utc_now()
-        self.execute(
-            "INSERT INTO runs(id,query,line_id,status,state_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
-            (run_id, query, line_id, "queued", "{}", now, now),
-        )
+        with self.session() as connection:
+            connection.execute(
+                "INSERT INTO runs(id,query,line_id,status,state_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
+                (run_id, query, line_id, "queued", "{}", now, now),
+            ).close()
+            self._insert_task(connection, run_id, "START")
 
     def update_run(self, run_id: str, **fields: Any) -> None:
         allowed = {
@@ -421,10 +445,108 @@ class Database:
             return
         updates["updated_at"] = utc_now()
         assignments = ", ".join(f"{key}=?" for key in updates)
-        self.execute(
-            f"UPDATE runs SET {assignments} WHERE id=?",  # columns come from fixed allowlist
-            tuple(updates.values()) + (run_id,),
-        )
+        guard = self.execution_guards.get(run_id)
+        where = "id=?"
+        parameters = tuple(updates.values()) + (run_id,)
+        if guard:
+            where += " AND EXISTS (SELECT 1 FROM agent_execution_leases l WHERE l.run_id=runs.id AND l.owner=? AND l.generation=? AND l.lease_until>?)"
+            parameters += (guard.owner, guard.generation, now_ms())
+        with self.session() as connection:
+            cursor = connection.execute(f"UPDATE runs SET {assignments} WHERE {where}", parameters)
+            changed = cursor.rowcount
+            cursor.close()
+            if guard and changed != 1:
+                cursor = connection.execute(
+                    "SELECT run_id FROM agent_execution_leases WHERE run_id=? AND owner=? AND generation=? AND lease_until>?",
+                    (run_id, guard.owner, guard.generation, now_ms()),
+                )
+                current = cursor.fetchone()
+                cursor.close()
+                if not current:
+                    raise RunLeaseLost("Run state update rejected after execution lease loss")
+
+    def reserve_approval(self, run_id: str, approval: dict[str, Any]) -> bool:
+        """Persist exactly one decision before handing execution to a worker."""
+        with self.session() as connection:
+            if self.locking_read_suffix:
+                connection.execute("SELECT run_id FROM agent_execution_leases WHERE run_id=? FOR UPDATE", (run_id,)).close()
+            else:
+                connection.execute("BEGIN IMMEDIATE").close()
+            from .execution_authorization import plan_fingerprint
+            cursor = connection.execute("SELECT state_json FROM runs WHERE id=?" + self.locking_read_suffix, (run_id,))
+            saved = cursor.fetchone()
+            cursor.close()
+            if saved:
+                saved_state = json.loads(saved["state_json"] or "{}")
+                approval["plan_hash"] = plan_fingerprint(saved_state.get("action_plan", []))
+                approval["plan_version"] = 1
+            cursor = connection.execute(
+                "UPDATE runs SET status=?,approval_json=?,updated_at=? "
+                "WHERE id=? AND status='awaiting_approval'",
+                ("executing" if approval["approved"] else "running",
+                 json.dumps(approval, ensure_ascii=False), utc_now(), run_id),
+            )
+            reserved = cursor.rowcount == 1
+            cursor.close()
+            if reserved:
+                self._insert_task(connection, run_id, "RESUME", approval)
+        return reserved
+
+    def assert_execution(self, run_id: str) -> None:
+        guard = self.execution_guards.get(run_id)
+        if guard and not self.execution_is_current(guard):
+            raise RunLeaseLost("Worker no longer owns the current run execution lease")
+
+    @contextmanager
+    def execution_session(self, run_id: str, guard_override=None):
+        """Fence the lease check and local mutation in one serialized transaction.
+
+        MySQL locks the lease row with a current read; SQLite takes its write
+        reservation before reading. A successor cannot take over between this
+        check and the commit. Callers must not perform network I/O inside it.
+        """
+        guard = guard_override or self.execution_guards.get(run_id)
+        with self.session() as connection:
+            if not self.locking_read_suffix:
+                connection.execute("BEGIN IMMEDIATE").close()
+            if guard:
+                cursor = connection.execute(
+                    "SELECT run_id FROM agent_execution_leases WHERE run_id=? AND owner=? "
+                    "AND generation=? AND lease_until>?" + self.locking_read_suffix,
+                    (run_id, guard.owner, guard.generation, now_ms()),
+                )
+                current = cursor.fetchone()
+                cursor.close()
+                if not current:
+                    raise RunLeaseLost("Local mutation rejected after execution lease loss")
+            elif self.locking_read_suffix:
+                # Legacy/MCP calls have no execution token yet. Serialize their
+                # local idempotency checks by run, without claiming token fencing.
+                connection.execute("SELECT id FROM runs WHERE id=? FOR UPDATE", (run_id,)).close()
+            yield connection
+
+    def close(self) -> None:
+        """SQLite connections are scoped to each repository operation."""
+
+    def get_run_status(self, run_id: str) -> dict[str, Any] | None:
+        return self.fetch_one("SELECT id,status,CASE WHEN approval_json IS NULL THEN 0 ELSE 1 END AS has_approval FROM runs WHERE id=?", (run_id,))
+
+    def read_event_page(self, run_id: str, after_id: int, limit: int = 100):
+        if not 1 <= limit <= 500:
+            raise ValueError("event page size must be 1..500")
+        with self.session() as connection:
+            cursor = connection.execute("SELECT id,status FROM runs WHERE id=?", (run_id,))
+            row = cursor.fetchone()
+            run = dict(row) if row else None
+            cursor.close()
+            cursor = connection.execute(
+                "SELECT * FROM run_events WHERE run_id=? AND id>? ORDER BY id LIMIT ?", (run_id, after_id, limit),
+            )
+            events = [dict(item) for item in cursor.fetchall()]
+            cursor.close()
+        for event in events:
+            event["payload"] = json.loads(event.pop("payload_json"))
+        return run, events
 
     def emit_event(
         self,
@@ -435,12 +557,17 @@ class Database:
         detail: str,
         payload: dict[str, Any] | None = None,
         idempotency_key: str | None = None,
+        *, fenced: bool = True,
     ) -> None:
+        if not fenced and step not in {"request", "queue", "approval_queue"}:
+            raise ValueError("Only API acceptance notifications may be emitted without a worker lease")
         key = idempotency_key or f"{step}:{status}"
         event_payload = payload or {}
         created_at = utc_now()
         inserted = False
-        with self.session() as connection:
+        # API acceptance records are not worker output. They must not borrow
+        # a concurrently completing worker's process-local execution guard.
+        with (self.execution_session(run_id) if fenced else self.session()) as connection:
             cursor = connection.execute(
                 """
                 INSERT OR IGNORE INTO run_events(
@@ -452,17 +579,22 @@ class Database:
             inserted = cursor.rowcount > 0
             cursor.close()
         if inserted and self.event_sink:
-            self.event_sink(
-                {
-                    "run_id": run_id,
-                    "step": step,
-                    "title": title,
-                    "status": status,
-                    "detail": detail,
-                    "payload": event_payload,
-                    "created_at": created_at,
-                }
-            )
+            try:
+                self.event_sink(
+                    {
+                        "run_id": run_id,
+                        "step": step,
+                        "title": title,
+                        "status": status,
+                        "detail": detail,
+                        "payload": event_payload,
+                        "created_at": created_at,
+                    }
+                )
+            except Exception:
+                # SQL is already committed. A best-effort wake-up cannot turn
+                # accepted durable work into an ambiguous HTTP failure.
+                logging.getLogger(__name__).warning("Run notification unavailable; SQL events remain authoritative")
 
     def get_events(self, run_id: str, after_id: int = 0) -> list[dict[str, Any]]:
         rows = self.fetch_all(
@@ -471,6 +603,61 @@ class Database:
         for row in rows:
             row["payload"] = json.loads(row.pop("payload_json"))
         return rows
+
+    def receive_mes_event(self, event: dict[str, Any]) -> bool:
+        """Atomically deduplicate the outbox delivery and append its timeline effect.
+
+        Java may redeliver after a network timeout. The inbox primary key makes
+        that safe even when the first response is lost after the DB commit.
+        """
+        canonical = json.dumps(event, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+        fingerprint = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        run_id = event["payload"].get("runId")
+        now = utc_now()
+        timeline = None
+        with self.session() as connection:
+            if run_id:
+                cursor = connection.execute("SELECT id FROM runs WHERE id=?", (run_id,))
+                run = cursor.fetchone()
+                cursor.close()
+                if not run:
+                    raise KeyError("MES event references an unknown diagnosis run")
+            cursor = connection.execute(
+                self.inbox_insert_sql,
+                (event["eventId"], event["aggregateId"], event["eventType"], fingerprint, canonical, now),
+            )
+            inserted = cursor.rowcount > 0
+            cursor.close()
+            if not inserted:
+                cursor = connection.execute(
+                    "SELECT event_hash FROM mes_event_inbox WHERE event_id=?" + self.locking_read_suffix,
+                    (event["eventId"],),
+                )
+                existing = cursor.fetchone()
+                cursor.close()
+                if not existing or existing["event_hash"] != fingerprint:
+                    raise ValueError("MES event ID was reused with a different payload")
+                return False
+            if run_id:
+                timeline = {
+                    "run_id": run_id, "step": "work_order", "title": "维修工单业务事件",
+                    "status": "completed", "detail": f"{event['aggregateId']}: {event['eventType']}",
+                    "payload": event, "created_at": now,
+                }
+                cursor = connection.execute(
+                    "INSERT INTO run_events(run_id,step,title,status,detail,payload_json,idempotency_key,created_at) "
+                    "VALUES (?,?,?,?,?,?,?,?)",
+                    (run_id, timeline["step"], timeline["title"], timeline["status"], timeline["detail"],
+                     canonical, "mes:" + event["eventId"], now),
+                )
+                cursor.close()
+        if timeline and self.event_sink:
+            try:
+                self.event_sink(timeline)
+            except Exception:
+                # Timeline polling remains valid; do not invalidate an already committed receipt.
+                logging.getLogger(__name__).warning("MES timeline persisted but wake-up delivery failed")
+        return True
 
     def get_run(self, run_id: str) -> dict[str, Any] | None:
         row = self.fetch_one("SELECT * FROM runs WHERE id=?", (run_id,))
@@ -522,10 +709,18 @@ class Database:
         outcome: str,
         duration_ms: int,
     ) -> None:
-        self.execute(
+        with self.execution_session(run_id) as connection:
+            self.audit_in_session(connection, run_id, actor, tool, operation, parameters, outcome, duration_ms)
+
+    def audit_in_session(
+        self, connection, run_id: str, actor: str, tool: str, operation: str,
+        parameters: dict[str, Any], outcome: str, duration_ms: int,
+    ) -> None:
+        """Append an audit effect to an already fenced business transaction."""
+        connection.execute(
             """
             INSERT INTO audit_logs(run_id,actor,tool,operation,parameters_json,outcome,duration_ms,created_at)
             VALUES (?,?,?,?,?,?,?,?)
             """,
             (run_id, actor, tool, operation, json.dumps(parameters, ensure_ascii=False), outcome, duration_ms, utc_now()),
-        )
+        ).close()

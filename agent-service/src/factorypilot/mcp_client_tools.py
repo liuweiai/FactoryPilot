@@ -8,6 +8,7 @@ from typing import Any
 import httpx2
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
+from .execution_authorization import remote_credential
 
 
 class MCPToolCallError(RuntimeError):
@@ -15,15 +16,18 @@ class MCPToolCallError(RuntimeError):
 
 
 class MCPRemoteCaller:
-    def __init__(self, url: str, timeout_seconds: float = 8.0, max_attempts: int = 2, trust_env: bool = False):
+    def __init__(self, url: str, timeout_seconds: float = 8.0, max_attempts: int = 2, trust_env: bool = False,
+                 service_token: str | None = None):
         self.url = url
         self.timeout_seconds = timeout_seconds
         self.max_attempts = max_attempts
         self.trust_env = trust_env
+        self.service_token = service_token
 
     async def _call_async(self, name: str, arguments: dict[str, Any]) -> Any:
         async with httpx2.AsyncClient(
-            trust_env=self.trust_env, follow_redirects=True, timeout=self.timeout_seconds
+            trust_env=self.trust_env, follow_redirects=False, timeout=self.timeout_seconds,
+            headers={"Authorization": f"Bearer {self.service_token}"} if self.service_token else {},
         ) as http_client:
             transport = streamable_http_client(self.url, http_client=http_client)
             async with Client(transport, read_timeout_seconds=self.timeout_seconds) as client:
@@ -55,8 +59,8 @@ class MCPRemoteCaller:
                 if attempt < self.max_attempts:
                     time.sleep(0.15 * (2 ** (attempt - 1)))
         raise MCPToolCallError(
-            f"MCP {self.url} tool={name} failed after {self.max_attempts} attempts: {last_error}"
-        ) from last_error
+            f"MCP tool={name} failed after {self.max_attempts} attempts ({type(last_error).__name__})"
+        ) from None
 
 
 class RemoteMesTools:
@@ -79,10 +83,14 @@ class RemoteKnowledgeTools:
 
 class RemoteActionTools:
     def __init__(self, caller: MCPRemoteCaller): self.caller = caller
+    def get_maintenance_order(self, run_id: str, device_id: str):
+        return self.caller.call("get_maintenance_order", {"run_id": run_id, "device_id": device_id})
     def create_maintenance_order(self, run_id: str, device_id: str, priority: str, title: str, description: str, approval: dict[str, Any]):
-        return self.caller.call("create_maintenance_order", {"run_id": run_id, "device_id": device_id, "priority": priority, "title": title, "description": description})
+        return self.caller.call("create_maintenance_order", {"run_id": run_id, "device_id": device_id, "priority": priority, "title": title, "description": description,
+                                                         "execution": remote_credential(run_id, approval)})
     def tighten_inspection(self, run_id: str, line_id: str, interval_minutes: int, approval: dict[str, Any]):
-        return self.caller.call("tighten_inspection", {"run_id": run_id, "line_id": line_id, "interval_minutes": interval_minutes})
+        return self.caller.call("tighten_inspection", {"run_id": run_id, "line_id": line_id, "interval_minutes": interval_minutes,
+                                                     "execution": remote_credential(run_id, approval)})
 
 
 def create_remote_tools(settings: Any):
@@ -90,6 +98,7 @@ def create_remote_tools(settings: Any):
         "timeout_seconds": settings.mcp_timeout_seconds,
         "max_attempts": settings.mcp_max_attempts,
         "trust_env": settings.mcp_trust_env,
+        "service_token": settings.mcp_service_token.get_secret_value() if settings.mcp_service_token else None,
     }
     return (
         RemoteMesTools(MCPRemoteCaller(settings.mes_mcp_url, **options)),

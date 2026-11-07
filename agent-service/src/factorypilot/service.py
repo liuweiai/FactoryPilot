@@ -7,13 +7,14 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from langgraph.checkpoint.sqlite import SqliteSaver
+from .fenced_checkpoint import FencedSqliteSaver
 from langgraph.types import Command
 
 from .analysis_engine import DemoRcaEngine, OpenAIRcaEngine
 from .a2a.client import create_vendor_expert_client
 from .config import Settings
-from .coordination import RedisCoordinator, RunLease
+from .coordination import RedisCoordinator
+from .durable_tasks import ExecutionLease, RunBusy, RunLeaseLost
 from .graph import FactoryPilotGraph
 from .mcp_client_tools import create_remote_tools
 from .milvus_knowledge import create_knowledge_tools
@@ -21,6 +22,8 @@ from .models import ApprovalRequest, RunCreate
 from .mysql_database import create_database
 from .neo4j_knowledge import create_graph_knowledge_tools
 from .tools import KnowledgeTools, MesReadTools, SafeActionTools
+from .java_work_orders import create_work_order_client
+from .execution_authorization import execution_context
 
 
 def _json_default(value: Any) -> Any:
@@ -44,7 +47,7 @@ class AgentService:
         self._checkpoint_connection = sqlite3.connect(
             str(settings.checkpoint_path), check_same_thread=False
         )
-        self.checkpointer = SqliteSaver(self._checkpoint_connection)
+        self.checkpointer = FencedSqliteSaver(self._checkpoint_connection, self.database)
         rca_engine = (
             OpenAIRcaEngine(
                 settings.openai_model,
@@ -53,6 +56,8 @@ class AgentService:
                 settings.llm_fail_open,
                 settings.llm_timeout_seconds,
                 settings.llm_max_retries,
+                max_output_tokens=settings.llm_max_output_tokens,
+                max_context_chars=settings.llm_max_context_chars,
             )
             if settings.agent_mode == "llm"
             else DemoRcaEngine()
@@ -62,7 +67,10 @@ class AgentService:
         else:
             mes_tools = MesReadTools(self.database)
             knowledge_tools = create_knowledge_tools(self.database, settings)
-            action_tools = SafeActionTools(self.database)
+            action_tools = SafeActionTools(self.database, create_work_order_client(settings),
+                                          require_durable_approval=True,
+                                          require_execution_lease=settings.tool_require_execution_lease)
+        self.knowledge_tools = knowledge_tools
         self.graph_knowledge = create_graph_knowledge_tools(self.database, settings)
         self.vendor_expert = create_vendor_expert_client(self.database, settings)
         factory = FactoryPilotGraph(
@@ -76,21 +84,40 @@ class AgentService:
         )
         self.graph = factory.build(self.checkpointer)
         self._running: set[str] = set()
-        self._leases: dict[str, RunLease] = {}
+        self._leases: dict[str, ExecutionLease] = {}
+        self._heartbeats = {}
         self._lock = threading.Lock()
 
     def close(self) -> None:
+        for stop, heartbeat in list(self._heartbeats.values()):
+            stop.set()
+            heartbeat.join(timeout=20)
         self.graph_knowledge.close()
+        close_knowledge = getattr(self.knowledge_tools, "close", None)
+        if callable(close_knowledge):
+            close_knowledge()
         self.coordinator.close()
         self._checkpoint_connection.close()
+        self.database.close()
 
-    @staticmethod
-    def config(run_id: str) -> dict[str, Any]:
-        return {"configurable": {"thread_id": run_id}, "recursion_limit": 30}
+    def config(self, run_id: str) -> dict[str, Any]:
+        values = {"thread_id": run_id}
+        lease = self._leases.get(run_id)
+        if lease:
+            values.update(execution_owner=lease.owner, execution_generation=lease.generation)
+        return {"configurable": values, "recursion_limit": 30}
 
-    def create_run(self, request: RunCreate) -> dict[str, Any]:
+    def create_run(self, request: RunCreate, actor_id: str = "local-demo",
+                   idempotency_key: str | None = None) -> dict[str, Any]:
         run_id = uuid.uuid4().hex
-        self.database.create_run(run_id, request.query, request.line_id)
+        run_id, replayed = self.database.admit_run(
+            run_id, request.query, request.line_id, actor_id, idempotency_key if idempotency_key is not None else uuid.uuid4().hex,
+            self.settings.admission_max_active, self.settings.admission_max_active_per_user,
+        )
+        if replayed:
+            result = self.database.get_run(run_id) or {}
+            result["idempotent_replay"] = True
+            return result
         self.database.emit_event(
             run_id,
             "request",
@@ -98,12 +125,20 @@ class AgentService:
             "completed",
             "已创建持久化诊断任务，等待工作流调度",
             {"query": request.query, "line_id": request.line_id},
+            fenced=False,
         )
-        return self.database.get_run(run_id) or {}
+        result = self.database.get_run(run_id) or {}
+        result["idempotent_replay"] = replayed
+        return result
+
+    def _invoke(self, run_id: str, payload: Any):
+        with execution_context(self._leases[run_id]):
+            return self.graph.invoke(payload, config=self.config(run_id))
 
     def start_run(self, run_id: str, propagate_transient: bool = False) -> None:
-        if not self._claim(run_id):
+        if not self._claim(run_id, "START"):
             return
+        execution_error = None
         try:
             run = self.database.get_run(run_id)
             if not run:
@@ -118,11 +153,15 @@ class AgentService:
             }
             snapshot = self.graph.get_state(self.config(run_id))
             if snapshot.values and snapshot.next:
-                self.graph.invoke(None, config=self.config(run_id))
+                self._invoke(run_id, None)
             elif not snapshot.values:
-                self.graph.invoke(initial, config=self.config(run_id))
+                self._invoke(run_id, initial)
             self._save_graph_state(run_id)
+        except RunLeaseLost:
+            execution_error = RunLeaseLost()
+            raise
         except Exception as exc:
+            execution_error = exc
             if propagate_transient:
                 self.database.emit_event(
                     run_id,
@@ -135,7 +174,7 @@ class AgentService:
                 raise
             self._mark_failed(run_id, exc)
         finally:
-            self._release(run_id)
+            self._release(run_id, execution_error)
 
     def approve(self, run_id: str, request: ApprovalRequest) -> dict[str, Any]:
         run = self.database.get_run(run_id)
@@ -143,14 +182,20 @@ class AgentService:
             raise KeyError(run_id)
         if run["status"] != "awaiting_approval":
             raise RuntimeError(f"当前状态 {run['status']} 不允许审批")
+        if request.approved and (
+            run.get("state", {}).get("evidence_assessment", {}).get("status") != "ready"
+            or not FactoryPilotGraph._has_canonical_plan(run.get("state", {}))
+        ):
+            raise RuntimeError("该任务缺少当前版本的证据评估或完整动作参数，请补充资料后新建诊断并重新审批")
         approval = {
             "approval_id": f"APR-{uuid.uuid4().hex[:10].upper()}",
             "approved": request.approved,
             "approver": request.approver,
             "comment": request.comment,
         }
-        # Reserve the run before the background task is scheduled to prevent double approval.
-        self.database.update_run(run_id, status="executing" if request.approved else "running")
+        # The conditional update and durable decision share a transaction across processes.
+        if not self.database.reserve_approval(run_id, approval):
+            raise RuntimeError("当前任务已被其他审批请求处理，请刷新状态")
         return approval
 
     def resume_run(
@@ -159,12 +204,16 @@ class AgentService:
         approval: dict[str, Any],
         propagate_transient: bool = False,
     ) -> None:
-        if not self._claim(run_id):
+        if not self._claim(run_id, "RESUME"):
             return
+        execution_error = None
         try:
             run = self.database.get_run(run_id)
             if not run or run["status"] not in {"executing", "running"}:
                 return
+            # The durable decision is authoritative; old/repeated broker messages
+            # cannot replace the accepted approval with their serialized payload.
+            approval = run["approval"] or approval
             self.database.emit_event(
                 run_id,
                 "approval_decision",
@@ -183,12 +232,28 @@ class AgentService:
                 0,
             )
             snapshot = self.graph.get_state(self.config(run_id))
-            if snapshot.values and not snapshot.next:
+            if snapshot.values and not snapshot.next and snapshot.values.get("report"):
                 self._finalize_run(run_id, approval)
                 return
-            self.graph.invoke(Command(resume=approval), config=self.config(run_id))
+            if not snapshot.values:
+                raise RuntimeError("Approved run is missing its workflow checkpoint; manual review is required")
+            # SQL can accept approval immediately before a killed START worker
+            # flushes its interrupt checkpoint. Complete that pending pause,
+            # then apply the durable decision to the now-recorded interrupt.
+            for attempt in range(2):
+                self._invoke(run_id, Command(resume=approval))
+                recovered = self.graph.get_state(self.config(run_id))
+                if recovered.values.get("report"):
+                    break
+                paused = any(task.name == "approval" and task.interrupts for task in recovered.tasks)
+                if not paused or attempt:
+                    raise RuntimeError("Workflow did not reach a verified terminal result after approval recovery")
             self._finalize_run(run_id, approval)
+        except RunLeaseLost:
+            execution_error = RunLeaseLost()
+            raise
         except Exception as exc:
+            execution_error = exc
             if propagate_transient:
                 self.database.emit_event(
                     run_id,
@@ -201,11 +266,14 @@ class AgentService:
                 raise
             self._mark_failed(run_id, exc)
         finally:
-            self._release(run_id)
+            self._release(run_id, execution_error)
 
     def _finalize_run(self, run_id: str, approval: dict[str, Any]) -> None:
         # Persist the final state/report before exposing a terminal status to SSE.
         state = self._save_graph_state(run_id)
+        if state.get("report", {}).get("outcome") == "needs_evidence":
+            self.database.update_run(run_id, status="needs_evidence", error=None)
+            return
         verification = state.get("verification", {})
         if not approval["approved"]:
             status, error = "rejected", None
@@ -236,20 +304,67 @@ class AgentService:
     def mark_queue_failed(self, run_id: str, exc: Exception) -> None:
         self._mark_failed(run_id, exc)
 
-    def _claim(self, run_id: str) -> bool:
+    @staticmethod
+    def _eligible(run, kind):
+        if not run:
+            return False
+        if kind == "START":
+            return run["status"] in {"queued", "running"} and not run["has_approval"]
+        return run["status"] in {"running", "executing"} and bool(run["has_approval"])
+
+    def _claim(self, run_id: str, kind: str = "START") -> bool:
+        if not self._eligible(self.database.get_run_status(run_id), kind):
+            return False
         with self._lock:
             if run_id in self._running:
-                return False
-            if self.coordinator.available:
-                lease = self.coordinator.acquire_run_lock(run_id)
-                if not lease:
-                    return False
-                self._leases[run_id] = lease
+                raise RunBusy()
             self._running.add(run_id)
-            return True
+        try:
+            lease = self.database.claim_execution(run_id, kind, self.settings.task_execution_lease_seconds)
+            if lease is None:
+                if not self._eligible(self.database.get_run_status(run_id), kind):
+                    with self._lock:
+                        self._running.discard(run_id)
+                    return False
+                task = self.database.task(run_id, kind)
+                if task and task["status"] == "DONE":
+                    with self._lock:
+                        self._running.discard(run_id)
+                    return False
+                raise RunBusy(self.database.execution_retry_after(run_id))
+            stop = threading.Event()
 
-    def _release(self, run_id: str) -> None:
-        with self._lock:
-            self._running.discard(run_id)
-            lease = self._leases.pop(run_id, None)
-        self.coordinator.release_run_lock(lease)
+            def renew():
+                interval = min(self.settings.task_heartbeat_seconds, self.settings.task_execution_lease_seconds / 3)
+                while not stop.wait(interval):
+                    try:
+                        if not self.database.renew_execution(lease, self.settings.task_execution_lease_seconds):
+                            return
+                    except Exception:
+                        # No unsafe local success: fenced repository writes will
+                        # reject this worker if the durable lease has expired.
+                        return
+
+            heartbeat = threading.Thread(target=renew, name="run-heartbeat", daemon=True)
+            self._leases[run_id] = lease
+            self._heartbeats[run_id] = (stop, heartbeat)
+            self.database.execution_guards[run_id] = lease
+            heartbeat.start()
+            return True
+        except Exception:
+            with self._lock:
+                self._running.discard(run_id)
+            raise
+
+    def _release(self, run_id: str, error: Exception | None = None) -> None:
+        stop, heartbeat = self._heartbeats.pop(run_id)
+        stop.set()
+        heartbeat.join(timeout=20)
+        lease = self._leases.pop(run_id)
+        self.database.execution_guards.pop(run_id, None)
+        try:
+            if not isinstance(error, RunLeaseLost):
+                self.database.finish_execution(lease, error, self.settings.task_max_failures)
+        finally:
+            with self._lock:
+                self._running.discard(run_id)

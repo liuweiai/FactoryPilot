@@ -17,8 +17,10 @@ services:
 
   redis:
     image: redis:7.4-alpine
-    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1000"]
-    ports: ["6380:6379"]
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--save", "60", "1000", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    mem_limit: 512m
+    cpus: 1.0
+    ports: ["127.0.0.1:6380:6379"]
     volumes: ["redis-data:/data"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -77,6 +79,16 @@ services:
   agent-service:
     build: ./agent-service
     environment:
+      TASK_DISPATCH_POLL_SECONDS: ${TASK_DISPATCH_POLL_SECONDS:-1}
+      TASK_DISPATCH_LEASE_SECONDS: ${TASK_DISPATCH_LEASE_SECONDS:-15}
+      TASK_RECOVERY_SECONDS: ${TASK_RECOVERY_SECONDS:-60}
+      TASK_EXECUTION_LEASE_SECONDS: ${TASK_EXECUTION_LEASE_SECONDS:-60}
+      TASK_HEARTBEAT_SECONDS: ${TASK_HEARTBEAT_SECONDS:-10}
+      MYSQL_POOL_SIZE: ${MYSQL_POOL_SIZE:-8}
+      SSE_MAX_CONNECTIONS: ${SSE_MAX_CONNECTIONS:-100}
+      WORK_ORDER_BACKEND: java
+      MES_CORE_URL: http://mes-core:8082
+      CORE_SHARED_SECRET: ${CORE_SHARED_SECRET:-factorypilot-demo-core-secret-change-me}
       APP_ENV: production
       DATA_BACKEND: mysql
       DATABASE_URL: mysql://factorypilot:factorypilot@mysql:3306/factorypilot
@@ -100,6 +112,10 @@ services:
       NEO4J_DATABASE: neo4j
       NEO4J_FAIL_OPEN: "false"
       TOOL_TRANSPORT: mcp
+      MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:-factorypilot-compose-mcp-token-change-me-2026}
+      TOOL_REQUIRE_EXECUTION_LEASE: "true"
+      ADMISSION_MAX_ACTIVE: ${ADMISSION_MAX_ACTIVE:-200}
+      ADMISSION_MAX_ACTIVE_PER_USER: ${ADMISSION_MAX_ACTIVE_PER_USER:-10}
       MES_MCP_URL: http://mes-mcp:8101/mcp
       KNOWLEDGE_MCP_URL: http://knowledge-mcp:8102/mcp
       ACTION_MCP_URL: http://action-mcp:8103/mcp
@@ -119,7 +135,7 @@ services:
       LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-1}
       HTTP_PROXY: ${HTTP_PROXY:-}
       HTTPS_PROXY: ${HTTPS_PROXY:-}
-      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1},mysql,redis,neo4j,milvus,mes-mcp,knowledge-mcp,action-mcp,vendor-agent,mes-gateway,agent-service
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1},mysql,redis,neo4j,milvus,mes-mcp,knowledge-mcp,action-mcp,vendor-agent,mes-gateway,mes-core,agent-service
       LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
       LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
       LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-https://api.smith.langchain.com}
@@ -161,25 +177,32 @@ services:
     build: ./agent-service
     command: ["factorypilot-mes-mcp"]
     environment:
+      MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:-factorypilot-compose-mcp-token-change-me-2026}
       DATA_BACKEND: mysql
       DATABASE_URL: mysql://factorypilot:factorypilot@mysql:3306/factorypilot
       MCP_TRANSPORT: streamable-http
       MCP_HOST: 0.0.0.0
       MCP_PORT: 8101
       MCP_ALLOWED_HOSTS: mes-mcp:8101,localhost:*,127.0.0.1:*
-    ports: ["8101:8101"]
+    expose: ["8101"]
     depends_on:
       agent-service: {condition: service_healthy}
     healthcheck:
-      test: ["CMD", "python", "-c", "from factorypilot.mcp_client_tools import MCPRemoteCaller; MCPRemoteCaller('http://127.0.0.1:8101/mcp', 3, 1).call('health', {})"]
+      test: ["CMD", "python", "-c", "import os; from factorypilot.mcp_client_tools import MCPRemoteCaller; MCPRemoteCaller('http://127.0.0.1:8101/mcp', 3, 1, service_token=os.environ['MCP_SERVICE_TOKEN']).call('health', {})"]
       interval: 10s
       timeout: 5s
       retries: 20
 
   knowledge-mcp:
-    build: ./agent-service
+    build:
+      context: ./agent-service
+      args:
+        INSTALL_SEMANTIC: ${INSTALL_SEMANTIC:-false}
     command: ["factorypilot-knowledge-mcp"]
     environment:
+      MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:-factorypilot-compose-mcp-token-change-me-2026}
+      EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-hash_demo}
+      EMBEDDING_MODEL_PATH: /models/embedding
       DATA_BACKEND: mysql
       DATABASE_URL: mysql://factorypilot:factorypilot@mysql:3306/factorypilot
       KNOWLEDGE_BACKEND: milvus
@@ -190,12 +213,14 @@ services:
       MCP_HOST: 0.0.0.0
       MCP_PORT: 8102
       MCP_ALLOWED_HOSTS: knowledge-mcp:8102,localhost:*,127.0.0.1:*
-    ports: ["8102:8102"]
+    expose: ["8102"]
+    volumes:
+      - ${EMBEDDING_MODEL_DIR:-./data/embedding-model}:/models/embedding:ro
     depends_on:
       agent-service: {condition: service_healthy}
       milvus: {condition: service_healthy}
     healthcheck:
-      test: ["CMD", "python", "-c", "from factorypilot.mcp_client_tools import MCPRemoteCaller; MCPRemoteCaller('http://127.0.0.1:8102/mcp', 3, 1).call('health', {})"]
+      test: ["CMD", "python", "-c", "import os; from factorypilot.mcp_client_tools import MCPRemoteCaller; MCPRemoteCaller('http://127.0.0.1:8102/mcp', 3, 1, service_token=os.environ['MCP_SERVICE_TOKEN']).call('health', {})"]
       interval: 10s
       timeout: 5s
       retries: 20
@@ -204,17 +229,22 @@ services:
     build: ./agent-service
     command: ["factorypilot-action-mcp"]
     environment:
+      MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:-factorypilot-compose-mcp-token-change-me-2026}
+      TOOL_REQUIRE_EXECUTION_LEASE: "true"
+      WORK_ORDER_BACKEND: java
+      MES_CORE_URL: http://mes-core:8082
+      CORE_SHARED_SECRET: ${CORE_SHARED_SECRET:-factorypilot-demo-core-secret-change-me}
       DATA_BACKEND: mysql
       DATABASE_URL: mysql://factorypilot:factorypilot@mysql:3306/factorypilot
       MCP_TRANSPORT: streamable-http
       MCP_HOST: 0.0.0.0
       MCP_PORT: 8103
       MCP_ALLOWED_HOSTS: action-mcp:8103,localhost:*,127.0.0.1:*
-    ports: ["8103:8103"]
+    expose: ["8103"]
     depends_on:
       agent-service: {condition: service_healthy}
     healthcheck:
-      test: ["CMD", "python", "-c", "from factorypilot.mcp_client_tools import MCPRemoteCaller; MCPRemoteCaller('http://127.0.0.1:8103/mcp', 3, 1).call('health', {})"]
+      test: ["CMD", "python", "-c", "import os; from factorypilot.mcp_client_tools import MCPRemoteCaller; MCPRemoteCaller('http://127.0.0.1:8103/mcp', 3, 1, service_token=os.environ['MCP_SERVICE_TOKEN']).call('health', {})"]
       interval: 10s
       timeout: 5s
       retries: 20
@@ -223,6 +253,20 @@ services:
     build: ./agent-service
     command: ["celery", "-A", "factorypilot.task_queue:celery_app", "worker", "--loglevel=INFO", "--queues=factorypilot", "--concurrency=2"]
     environment:
+      MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:-factorypilot-compose-mcp-token-change-me-2026}
+      TOOL_REQUIRE_EXECUTION_LEASE: "true"
+      ADMISSION_MAX_ACTIVE: ${ADMISSION_MAX_ACTIVE:-200}
+      ADMISSION_MAX_ACTIVE_PER_USER: ${ADMISSION_MAX_ACTIVE_PER_USER:-10}
+      TASK_DISPATCH_POLL_SECONDS: ${TASK_DISPATCH_POLL_SECONDS:-1}
+      TASK_DISPATCH_LEASE_SECONDS: ${TASK_DISPATCH_LEASE_SECONDS:-15}
+      TASK_RECOVERY_SECONDS: ${TASK_RECOVERY_SECONDS:-60}
+      TASK_EXECUTION_LEASE_SECONDS: ${TASK_EXECUTION_LEASE_SECONDS:-60}
+      TASK_HEARTBEAT_SECONDS: ${TASK_HEARTBEAT_SECONDS:-10}
+      MYSQL_POOL_SIZE: ${MYSQL_POOL_SIZE:-8}
+      SSE_MAX_CONNECTIONS: ${SSE_MAX_CONNECTIONS:-100}
+      WORK_ORDER_BACKEND: java
+      MES_CORE_URL: http://mes-core:8082
+      CORE_SHARED_SECRET: ${CORE_SHARED_SECRET:-factorypilot-demo-core-secret-change-me}
       APP_ENV: production
       DATA_BACKEND: mysql
       DATABASE_URL: mysql://factorypilot:factorypilot@mysql:3306/factorypilot
@@ -263,7 +307,7 @@ services:
       LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-1}
       HTTP_PROXY: ${HTTP_PROXY:-}
       HTTPS_PROXY: ${HTTPS_PROXY:-}
-      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1},mysql,redis,neo4j,milvus,mes-mcp,knowledge-mcp,action-mcp,vendor-agent,mes-gateway,agent-service
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1},mysql,redis,neo4j,milvus,mes-mcp,knowledge-mcp,action-mcp,vendor-agent,mes-gateway,mes-core,agent-service
       LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
       LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
       LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-https://api.smith.langchain.com}
@@ -280,15 +324,62 @@ services:
       action-mcp: {condition: service_healthy}
       vendor-agent: {condition: service_healthy}
 
+  mes-core:
+    build: ./mes-core
+    mem_limit: 768m
+    cpus: 2.0
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      CORE_OUTBOX_WORKERS: ${CORE_OUTBOX_WORKERS:-4}
+      CORE_ENFORCE_EXECUTION_FENCE: "true"
+      CORE_MAX_PAGE_OFFSET: ${CORE_MAX_PAGE_OFFSET:-10000}
+      SPRING_PROFILES_ACTIVE: mysql
+      CORE_DATABASE_URL: jdbc:mysql://mysql:3306/factorypilot?useUnicode=true&characterEncoding=UTF-8&serverTimezone=UTC
+      CORE_DATABASE_USER: factorypilot
+      CORE_DATABASE_PASSWORD: factorypilot
+      AGENT_SERVICE_URL: http://agent-service:8000
+      CORE_SHARED_SECRET: ${CORE_SHARED_SECRET:-factorypilot-demo-core-secret-change-me}
+      GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-factorypilot-compose-shared-secret}
+      JWT_SECRET: ${JWT_SECRET:-factorypilot-compose-jwt-secret-change-before-production}
+    expose: ["8082"]
+    depends_on:
+      mysql: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8082/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
   mes-gateway:
     build: ./mes-gateway
+    mem_limit: 512m
+    cpus: 2.0
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
+      AGENT_ADMISSION_ENABLED: "true"
+      GATEWAY_REDIS_URL: redis://redis:6379/3
+      AGENT_ADMISSION_REQUESTS: ${AGENT_ADMISSION_REQUESTS:-30}
+      AGENT_ADMISSION_WINDOW_SECONDS: ${AGENT_ADMISSION_WINDOW_SECONDS:-60}
+      FACTORYPILOT_AUTH_WORKERS: ${FACTORYPILOT_AUTH_WORKERS:-2}
+      FACTORYPILOT_AUTH_QUEUE_CAPACITY: ${FACTORYPILOT_AUTH_QUEUE_CAPACITY:-32}
+      FACTORYPILOT_PROXY_MAX_IN_MEMORY_BYTES: ${FACTORYPILOT_PROXY_MAX_IN_MEMORY_BYTES:-1048576}
+      FACTORYPILOT_PROXY_JSON_TIMEOUT_MS: ${FACTORYPILOT_PROXY_JSON_TIMEOUT_MS:-10000}
       AGENT_SERVICE_URL: http://agent-service:8000
+      MES_CORE_URL: http://mes-core:8082
       GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-factorypilot-compose-shared-secret}
       JWT_SECRET: ${JWT_SECRET:-factorypilot-compose-jwt-secret-change-before-production}
       SECURE_COOKIE: "false"
     ports: ["8080:8080"]
     depends_on:
+      mes-core: {condition: service_healthy}
       agent-service: {condition: service_healthy}
       mes-mcp: {condition: service_healthy}
       knowledge-mcp: {condition: service_healthy}
