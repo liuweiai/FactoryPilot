@@ -20,6 +20,7 @@ spring:
     deserialization:
       fail-on-unknown-properties: true
 factorypilot:
+  demo-inspections: ${CORE_DEMO_INSPECTIONS:false}
   enforce-execution-fence: ${CORE_ENFORCE_EXECUTION_FENCE:false}
   jwt-secret: ${JWT_SECRET:factorypilot-demo-jwt-secret-change-me-2026}
   core-secret: ${CORE_SHARED_SECRET:factorypilot-demo-core-secret-change-me}

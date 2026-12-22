@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 def utc_now() -> str:
@@ -23,11 +23,15 @@ RunStatus = Literal[
 
 
 class RunCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     query: str = Field(min_length=5, max_length=500)
-    line_id: str = Field(default="LINE-02", pattern=r"^LINE-\d{2}$")
+    line_id: str = Field(default="LINE-02", pattern=r"^LINE-[0-9]{2}$")
+    mode: Literal["auto", "read_only"] = "auto"
+    follow_up_to: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
 
 
 class ApprovalRequest(BaseModel):
+    plan_hash: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     approved: bool
     approver: str = Field(min_length=2, max_length=50)
     comment: str = Field(default="", max_length=500)

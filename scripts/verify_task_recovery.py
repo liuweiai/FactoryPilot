@@ -179,8 +179,11 @@ def main():
 
         stop(worker)
         stop(redis_process)
+        status, pending = http("GET", f"/api/runs/{run_id}")
+        assert status == 200 and pending["status"] == "awaiting_approval"
         status, approval = http("POST", f"/api/runs/{run_id}/approval",
-                                {"approved": True, "approver": "isolated-test-supervisor", "comment": "Approve synthetic recovery test"})
+                                {"approved": True, "approver": "isolated-test-supervisor",
+                                 "plan_hash": pending["state"]["plan_hash"], "comment": "Approve synthetic recovery test"})
         assert status == 202, (status, approval)
         resume = await_condition(lambda: (item if (item := row("SELECT * FROM agent_tasks WHERE run_id=? AND kind='RESUME'", (run_id,)))
                                            and item["publish_attempts"] >= 1 and item["status"] == "PENDING" else None),

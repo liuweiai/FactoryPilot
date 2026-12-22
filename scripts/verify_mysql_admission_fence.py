@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -33,7 +33,7 @@ def main():
     group = ProcessGroup(directory)
     server, database = None, None
     report = {"generated_at": datetime.now(timezone.utc).isoformat(), "checks": [],
-              "scope": "Fresh isolated MySQL; real Java HTTP; synthetic read-only Agent callback, no model"}
+              "scope": "Fresh isolated MySQL, real Java and MCP HTTP, deterministic Agent and synthetic data, no external model"}
     def checked(name, **details):
         report["checks"].append({"name": name, "passed": True, **details})
         print(name, flush=True)
@@ -169,22 +169,48 @@ def main():
         accepted = call(api, "/api/runs", method="POST", body={"query": "2号产线激光打码机良率下降到91%，分析并提出安全处置建议", "line_id": "LINE-02"}, headers=runtime_headers)
         assert accepted[0] == 202, accepted
         runtime_run = accepted[1]["id"]
-        def at_status(targets):
-            row = database.get_run_status(runtime_run)
+        def at_status(run_id, targets):
+            row = database.get_run_status(run_id)
             if row and row["status"] in {"failed", "needs_evidence"}:
-                raise AssertionError(database.get_run(runtime_run).get("error") or row["status"])
+                raise AssertionError(database.get_run(run_id).get("error") or row["status"])
             return row and row["status"] in targets
-        eventually(lambda: at_status({"awaiting_approval"}), timeout=45)
+        eventually(lambda: at_status(runtime_run, {"awaiting_approval"}), timeout=45)
         approved = call(api, f"/api/runs/{runtime_run}/approval", method="POST",
-                        body={"approved": True, "approver": "mcp-supervisor", "comment": "真实协议故障边界验收"},
+                        body={"approved": True, "approver": "mcp-supervisor", "comment": "真实协议故障边界验收",
+                              "plan_hash": database.get_run(runtime_run)["state"]["plan_hash"]},
                         headers={"X-Gateway-Secret": gateway_secret})
         assert approved[0] == 202, approved
-        eventually(lambda: at_status({"completed"}), timeout=45)
+        eventually(lambda: at_status(runtime_run, {"completed"}), timeout=45)
         final = database.get_run(runtime_run)
         assert final["state"]["verification"]["write_state_verified"] is True
         assert database.fetch_one("SELECT COUNT(*) AS n FROM mes_work_orders WHERE run_id=?", (runtime_run,))["n"] == 1
         assert final["approval"]["plan_hash"]
         checked("real_mcp_langgraph_approval_to_java_mysql_fenced_write_and_readback", orders=1, authenticated_mcp_services=3)
+        # Include more than ten newer records. A top-N query followed by a client-side
+        # month filter would incorrectly return no evidence for this request.
+        month_start = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        previous = (month_start - timedelta(days=1)).replace(day=1)
+        for i in range(26):
+            timestamp = (month_start if i < 13 else previous) + timedelta(microseconds=i)
+            database.execute("INSERT INTO maintenance_records VALUES (?,?,?,?,?,?)",
+                             (f"MR-CHECK-{i}", "DEV-L02-LASER", "optics", "月度检查", "记录完成", timestamp.isoformat()))
+        expected = database.fetch_one(
+            "SELECT COUNT(*) AS n FROM maintenance_records WHERE device_id=? AND completed_at LIKE ?",
+            ("DEV-L02-LASER", previous.strftime("%Y-%m") + "%"))["n"]
+        lookup = call(api, "/api/runs", method="POST",
+                      body={"query": "请查上月维修记录", "mode": "read_only", "line_id": "LINE-02"},
+                      headers={**runtime_headers, "Idempotency-Key": "real-mcp-calendar"})
+        assert lookup[0] == 202, lookup
+        read_id = lookup[1]["id"]
+        eventually(lambda: at_status(read_id, {"completed"}), timeout=45)
+        result = database.get_run(read_id)
+        rows = result["state"]["maintenance"]
+        assert len(rows) == 10 and expected >= 13 and rows[0]["matched_count"] == expected
+        assert all(row["completed_at"].startswith(previous.strftime("%Y-%m")) for row in rows)
+        assert result["report"]["outcome"] == "read_only" and result["state"]["action_plan"] == []
+        audit = database.list_audit_logs(run_id=read_id)
+        assert len(audit) == 1 and audit[0]["parameters"]["month"] == previous.strftime("%Y-%m")
+        checked("real_mcp_calendar_filter_before_limit_and_read_only", total=expected, shown=len(rows), writes=0)
         report["passed"] = True
     finally:
         if server:

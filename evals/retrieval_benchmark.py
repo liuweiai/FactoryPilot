@@ -18,9 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agent-service" / "src"))
 
 from factorypilot.database import Database
-from factorypilot.milvus_knowledge import HashEmbeddingProvider, HybridReranker
+from factorypilot.milvus_knowledge import HashEmbeddingProvider
 from factorypilot.semantic_embedding import SentenceTransformerEmbedding
 from factorypilot.tools import KnowledgeTools
+from factorypilot.retrieval import BM25Index, ReciprocalRankFusion, source
 
 
 def evaluate_retriever(name, search, cases, top_k):
@@ -52,20 +53,24 @@ def dense_searcher(database, provider, min_dense_score):
     vectors = {identifier: provider.embed(f"{doc['title']} {doc['section']} {doc['content']} {doc['tags']}") for identifier, doc in documents.items()}
     embedding_ms = (time.perf_counter() - tick) * 1000
 
-    def search(query, top_k):
+    bm25 = BM25Index(documents.values())
+
+    def search(query, top_k, method="rerank"):
         vector = provider.embed(query)
         dense_scores = {}
-        for identifier, source in vectors.items():
-            similarity = sum(left * right for left, right in zip(vector, source))
+        for identifier, embedding in vectors.items():
+            similarity = sum(left * right for left, right in zip(vector, embedding))
             if similarity >= min_dense_score:
                 dense_scores[identifier] = similarity
-        keywords = KnowledgeTools._keywords(query)
-        matched = {identifier: sum(keyword in f"{doc['title']} {doc['section']} {doc['content']} {doc['tags']}".lower() for keyword in keywords) for identifier, doc in documents.items()}
-        maximum = max(matched.values(), default=1) or 1
-        lexical = {identifier: count / maximum for identifier, count in matched.items() if count}
+        lexical = bm25.score(query)
         if not provider.semantic:
             dense_scores = {identifier: score for identifier, score in dense_scores.items() if identifier in lexical}
-        return HybridReranker().rank(documents, dense_scores, lexical, top_k)
+        if method == "dense":
+            ids = sorted(dense_scores, key=lambda key: (-dense_scores[key], key))
+            return [source(documents[key], dense_scores[key], {"backend": "cosine"}) for key in ids[:top_k]]
+        return ReciprocalRankFusion(rerank=method == "rerank").rank(
+            documents, dense_scores, lexical, top_k, query, "local-cosine"
+        )
 
     return search, {"embedding_identity": provider.identity, "dimension": provider.dimension,
                     "semantic": provider.semantic, "source_documents": len(documents), "index_embedding_ms": embedding_ms}
@@ -83,16 +88,31 @@ def main():
     with tempfile.TemporaryDirectory(prefix="factorypilot-retrieval-benchmark-") as directory:
         database = Database(Path(directory) / "knowledge.db")
         database.initialize()
-        lexical = KnowledgeTools(database)
-        profiles = [evaluate_retriever("lexical", lambda query, count: lexical.search("LOCAL-BENCHMARK", query, count), cases, args.top_k)]
+        docs = database.fetch_all("SELECT * FROM knowledge_docs")
+        bm25 = BM25Index(docs)
+
+        def baseline(query, count):
+            keys = KnowledgeTools._keywords(query)
+            scores = [(sum(key in f"{doc['title']} {doc['section']} {doc['content']} {doc['tags']}".lower()
+                           for key in keys), doc) for doc in docs]
+            return [doc for score, doc in sorted(scores, key=lambda item: -item[0])[:count] if score]
+
+        def lexical(query, count):
+            scores = bm25.score(query)
+            return [{"id": key} for key in sorted(scores, key=lambda key: (-scores[key], key))[:count]]
+
+        profiles = [evaluate_retriever("keyword_count_v1", baseline, cases, args.top_k),
+                    evaluate_retriever("bm25", lexical, cases, args.top_k)]
         search, metadata = dense_searcher(database, HashEmbeddingProvider(128), args.min_dense_score)
         profiles.append({**evaluate_retriever("hash_demo_hybrid", search, cases, args.top_k), **metadata})
         if args.model_path:
             search, metadata = dense_searcher(database, SentenceTransformerEmbedding(args.model_path), args.min_dense_score)
-            profiles.append({**evaluate_retriever("local_semantic_hybrid", search, cases, args.top_k), **metadata})
+            for name, mode in (("local_semantic_dense", "dense"), ("bm25_dense_rrf", "rrf"), ("local_semantic_hybrid", "rerank")):
+                profile = evaluate_retriever(name, lambda q, k: search(q, k, mode), cases, args.top_k)
+                profiles.append({**profile, **metadata})
         else:
             profiles.append({"name": "local_semantic_hybrid", "status": "not_run", "reason": "No local model path supplied"})
-    report = {"generated_at": datetime.now(timezone.utc).isoformat(), "dataset": str(args.cases.resolve()),
+    report = {"generated_at": datetime.now(timezone.utc).isoformat(), "dataset": args.cases.name,
               "dataset_size": len(cases), "execution": "local_cosine_no_milvus_no_llm",
               "min_dense_score": args.min_dense_score, "profiles": profiles,
               "limitations": ["Synthetic, manually annotated examples over a small demo knowledge corpus; not a held-out production dataset.",

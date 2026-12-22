@@ -1,4 +1,4 @@
-import type { AuditLog, AuthUser, EvaluationReport, RunDetail, RunSummary, WorkOrder, WorkOrderCreate, WorkOrderHistoryPage, WorkOrderPage, WorkOrderStatus, WorkOrderTransition } from './types'
+import type { AuditLog, AuthUser, DiagnosisRequest, EvaluationReport, RunDetail, RunSummary, WorkOrder, WorkOrderCreate, WorkOrderHistoryPage, WorkOrderPage, WorkOrderStatus, WorkOrderTransition } from './types'
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? ''
 
@@ -17,7 +17,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   })
   if (!response.ok) {
     const body = await response.json().catch(() => ({ detail: response.statusText }))
-    throw new ApiError(response.status, body.message ?? body.detail ?? '请求失败', body.code)
+    const detail = typeof body.detail === 'string' ? body.detail : undefined
+    throw new ApiError(response.status, body.message ?? detail ?? (response.status === 422 ? '请检查输入格式和长度' : '请求失败'), body.code)
   }
   return response.json() as Promise<T>
 }
@@ -36,6 +37,10 @@ export const api = {
   transitionWorkOrder: (id: string, body: WorkOrderTransition, key: string) => request<WorkOrder>(`/api/work-orders/${encodeURIComponent(id)}/transitions`, {
     method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(body),
   }),
+  submitDemoInspection: (id: string, body: { sequence: number; yieldRate: number; criticalDefect: boolean }) =>
+    request<{ sequence: number; batchId: string; duplicate: boolean }>(`/api/work-orders/${encodeURIComponent(id)}/demo-inspections`, {
+      method: 'POST', body: JSON.stringify(body),
+    }),
   login: (username: string, password: string) =>
     request<AuthUser>('/api/auth/login', {
       method: 'POST',
@@ -43,7 +48,7 @@ export const api = {
     }),
   me: () => request<AuthUser>('/api/auth/me'),
   logout: () => request<{ status: string }>('/api/auth/logout', { method: 'POST' }),
-  listRuns: () => request<RunSummary[]>('/api/runs'),
+  listRuns: () => request<RunSummary[]>('/api/runs?limit=100'),
   listAuditLogs: (limit = 100, runId?: string) => {
     const params = new URLSearchParams({ limit: String(limit) })
     if (runId) params.set('run_id', runId)
@@ -55,16 +60,16 @@ export const api = {
     return response.json() as Promise<EvaluationReport>
   },
   getRun: (id: string) => request<RunDetail>(`/api/runs/${id}`),
-  createRun: (query: string, lineId = 'LINE-02', key?: string) =>
+  createRun: (payload: DiagnosisRequest, key?: string) =>
     request<RunSummary>('/api/runs', {
       method: 'POST',
       headers: key ? { 'Idempotency-Key': key } : undefined,
-      body: JSON.stringify({ query, line_id: lineId }),
+      body: JSON.stringify(payload),
     }),
-  approve: (id: string, approved: boolean, approver: string, comment: string) =>
+  approve: (id: string, approved: boolean, approver: string, comment: string, planHash?: string) =>
     request<RunSummary>(`/api/runs/${id}/approval`, {
       method: 'POST',
-      body: JSON.stringify({ approved, approver, comment }),
+      body: JSON.stringify({ approved, approver, comment, plan_hash: planHash }),
     }),
   eventUrl: (id: string, after = 0) => `${API_BASE}/api/runs/${id}/events?after=${after}`,
 }

@@ -30,7 +30,7 @@ def test_approval_executes_allowlisted_actions(tmp_path: Path) -> None:
         from factorypilot.models import ApprovalRequest, RunCreate
 
         run = service.create_run(
-            RunCreate(query="2号产线激光打码设备良率从 98% 降到 91%，分析原因", line_id="LINE-02")
+            RunCreate(query="2号产线激光打码设备良率从 98% 降到 91%，分析原因并给出处置方案", line_id="LINE-02")
         )
         service.start_run(run["id"])
         pending = wait_for_status(service, run["id"], {"awaiting_approval"})
@@ -52,9 +52,10 @@ def test_approval_executes_allowlisted_actions(tmp_path: Path) -> None:
         completed = wait_for_status(service, run["id"], {"completed"})
         assert completed["report"]["data_notice"].startswith("本报告")
         assert len(completed["state"]["action_results"]) == 2
-        assert completed["state"]["production_analysis"]["recovery_validation"][
-            "current_consecutive_batches"
-        ] == 2
+        recovery = completed["state"]["production_analysis"]["recovery_validation"]
+        assert recovery["status"] == "awaiting_maintenance"
+        assert recovery["current_consecutive_batches"] == 0
+        assert recovery["observed_batches"] == []
         writes = service.database.fetch_all(
             "SELECT operation FROM audit_logs WHERE run_id=? AND tool='action-mcp'", (run["id"],)
         )

@@ -1,0 +1,43 @@
+{
+  "generated_at": "2026-12-21T10:04:56.989729+00:00",
+  "checks": [
+    {
+      "name": "two_gateways_share_atomic_rate_and_sql_user_capacity",
+      "passed": true,
+      "results": {
+        "USER_TASK_LIMIT": 2,
+        "AGENT_RATE_LIMITED": 4,
+        "accepted": 2
+      }
+    },
+    {
+      "name": "sql_replay_at_capacity_and_payload_conflict",
+      "passed": true,
+      "replay_run": "0f4e0d9fe97b4cc4943b8cfd52b9d932",
+      "conflict_status": 409
+    },
+    {
+      "name": "global_capacity_rejection_creates_no_extra_records",
+      "passed": true,
+      "persisted_runs": 4,
+      "tasks": 4
+    },
+    {
+      "name": "redis_outage_rejects_new_gateway_work_but_preserves_reads",
+      "passed": true,
+      "create_status": 503,
+      "read_status": 200
+    },
+    {
+      "name": "strict_notification_outage_does_not_change_sql_acceptance",
+      "passed": true,
+      "status": 202
+    },
+    {
+      "name": "redis_restart_recovers_without_app_restart_and_reuses_run",
+      "passed": true,
+      "same_run": true
+    }
+  ],
+  "passed": true
+}

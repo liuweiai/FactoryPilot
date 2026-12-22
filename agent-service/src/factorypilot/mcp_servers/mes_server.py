@@ -43,9 +43,10 @@ def get_recent_quality(run_id: str, line_id: str, limit: int = 20) -> list[dict[
 
 
 @mcp.tool(structured_output=True)
-def get_maintenance_history(run_id: str, device_id: str, limit: int = 10) -> list[dict[str, Any]]:
-    """查询指定设备的历史维修记录。"""
-    return tools.get_maintenance_history(run_id, device_id, limit)
+def get_maintenance_history(run_id: str, device_id: str, limit: int = 10,
+                            month: str | None = None) -> list[dict[str, Any]]:
+    """查询指定设备的历史维修记录。可按 UTC 月份 YYYY-MM 筛选，返回该月总数及最近记录。"""
+    return tools.get_maintenance_history(run_id, device_id, limit, month=month)
 
 
 def main() -> None:

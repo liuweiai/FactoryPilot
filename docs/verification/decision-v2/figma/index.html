@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>FactoryPilot · 离线诊断演示</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; background: #080c14; color: #e7eefb; font: 14px/1.5 system-ui, "Microsoft YaHei", sans-serif }
+header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+  padding: 10px max(12px, 3vw); background: #121b29; border-bottom: 1px solid #293950 }
+strong { font-size: 16px }
+small { color: #ffcb77; margin-left: 10px }
+nav { display: flex; gap: 4px }
+button { cursor: pointer; border: 0; border-radius: 6px; font: inherit; padding: 8px 12px; background: transparent; color: #bccbe2 }
+button:hover { background: #1c2b42; color: white }
+button[aria-current=step], button[aria-pressed=true] { background: #223b64; color: #eef5ff }
+button:focus-visible { outline: 3px solid #81c4ff; outline-offset: 2px }
+main { max-width: 1440px; margin: 0 auto }
+main.mobile { max-width: 390px }
+p { margin: 12px; text-align: center; color: #b4c6df; font-size: 13px }
+section { position: relative }
+img { display: block; width: 100%; height: auto }
+section button { position: absolute; padding: 0; color: transparent }
+section button:hover,section button:focus-visible { background: #9bceff26; outline: 2px solid #93c7ff }
+@media(max-width:850px) {
+  header { padding: 8px 10px }
+  nav { order: 3; width: 100% }
+  nav button { flex: 1; font-size: 13px; padding: 8px 3px }
+  small { font-size: 12px; margin-left: 6px }
+  header>button { font-size: 13px }
+}
+</style>
+</head>
+<body>
+<header>
+  <div><strong>FactoryPilot</strong><small>离线演示</small></div>
+  <nav aria-label="演示步骤">
+    <button>新建诊断</button><button>诊断结果</button><button>主管审批</button>
+  </nav>
+  <button id="device"></button>
+</header>
+<main>
+  <p aria-live="polite"></p>
+  <section aria-label="交互画板"></section>
+  <noscript>请启用浏览器 JavaScript 或直接打开同目录的 SVG 画稿。</noscript>
+</main>
+<script>
+const steps = [...document.querySelectorAll('nav button')]
+const device = document.querySelector('#device')
+const board = document.querySelector('section')
+const query = matchMedia('(max-width: 850px)')
+let mobile = query.matches
+let step = 0
+// Each target uses the SVG viewBox coordinates. Neither mode calls a server.
+const screens = [
+  ['01-new-diagnosis', 1440, 910, [[1138,434,118,40,1,'启动诊断']]],
+  ['02-diagnosis', 1440, 910, [[1271,264,116,40,2,'进入审批'],[1302,14,106,36,0,'新建诊断']]],
+  ['03-review', 1440, 910, [[1048,20,44,44,1,'关闭审批']]],
+  ['04-new-diagnosis-mobile', 390, 1083, [[244,402,106,40,1,'启动诊断']]],
+  ['05-diagnosis-mobile', 390, 1130, [[29,381,332,42,2,'进入审批'],[279,10,97,36,0,'新建诊断']]],
+  ['06-review-mobile', 390, 1016, [[332,21,44,44,1,'关闭审批']]]
+]
+const hints = [
+  '点击「启动诊断」，查看 2 号产线的良率异常。',
+  '对照批次趋势和告警证据，点击「进入审批」核对两项操作。',
+  '仅预览审批参数，不提交决策或写入工单。点击右上角 × 返回。'
+]
+function show(index) {
+  step = index
+  const [file,w,h,targets] = screens[step + (mobile ? 3 : 0)]
+  document.querySelector('main').classList.toggle('mobile',mobile)
+  document.querySelector('p').textContent = hints[step]
+  device.textContent = mobile ? '切换到桌面' : '切换到手机'
+  steps.forEach((b,i) => b.setAttribute('aria-current', i === step ? 'step' : 'false'))
+  const art = new Image(w,h)
+  art.src = file + '.svg'
+  art.alt = (mobile ? '手机端' : '桌面端') + steps[step].textContent
+  board.replaceChildren(art)
+  for (const [x,y,bw,bh,next,name] of targets) {
+    const b = document.createElement('button')
+    b.setAttribute('aria-label',name)
+    b.title = name
+    Object.assign(b.style,{left:x/w*100+'%',top:y/h*100+'%',width:bw/w*100+'%',height:bh/h*100+'%'})
+    b.onclick = () => {show(next); steps[next].focus({preventScroll:true})}
+    board.append(b)
+  }
+  window.scrollTo(0,0)
+}
+steps.forEach((b,i) => b.onclick = () => show(i))
+device.onclick = () => { mobile = !mobile; show(step) }
+query.onchange = e => {mobile = e.matches; show(step)}
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.altKey || e.metaKey) return
+  if (e.key === 'Escape' && step === 2) show(1)
+  if (e.key === 'ArrowRight' && step < 2) show(step+1)
+  if (e.key === 'ArrowLeft' && step > 0) show(step-1)
+})
+show(0)
+</script>
+</body>
+</html>

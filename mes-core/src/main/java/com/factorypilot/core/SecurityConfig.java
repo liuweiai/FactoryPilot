@@ -37,6 +37,7 @@ public class SecurityConfig {
         var converter=new JwtAuthenticationConverter();converter.setJwtGrantedAuthoritiesConverter(granted);
         return http.csrf(c->c.disable()).sessionManagement(c->c.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(c->c.requestMatchers("/actuator/health","/internal/**").permitAll()
+                .requestMatchers("/api/work-orders/*/demo-inspections").hasAnyRole("SUPERVISOR","ADMIN")
                 .requestMatchers("/api/outbox/**").hasAnyRole("SUPERVISOR","ADMIN")
                 .anyRequest().authenticated())
             .exceptionHandling(c->c.authenticationEntryPoint((req,res,e)->writeError(mapper,res,401,"UNAUTHORIZED","Authentication required"))

@@ -58,7 +58,19 @@ export interface ProductionAnalysis {
   }
   evidence_quality: { sufficient: boolean; limitations: string[] }
   recovery_validation: {
-    status: 'pending' | 'observing' | 'passed'
+    status: 'pending' | 'awaiting_maintenance' | 'observing' | 'passed' | 'failed' | 'conflict'
+    accepted_at?: string
+    batch_ids?: string[]
+    total_batches?: number
+    latest_sequence?: number
+    recent_batches?: Array<{
+      sequence: number
+      batch_id: string
+      yield_rate: number
+      critical_defect: boolean
+      occurred_at: string
+      reported_by?: string | null
+    }>
     threshold: number
     required_consecutive_batches: number
     observed_batches?: number[]
@@ -93,8 +105,30 @@ export interface RunSummary {
   updated_at: string
 }
 
+export interface DiagnosisRequest {
+  query: string
+  line_id: string
+  mode: 'auto' | 'read_only'
+  follow_up_to?: string
+}
+
 export interface RunDetail extends RunSummary {
   state: {
+    mode?: DiagnosisRequest['mode']
+    follow_up_to?: string
+    plan_hash?: string
+    device_id?: string
+    read_plan?: { intent: 'lookup' | 'diagnose' | 'propose' | 'clarify'; collectors: string[]; reason: string }
+    replan?: { selected: string[]; source: string; round: number }
+    evidence_assessment?: {
+      status: string
+      next_steps?: string[]
+      reasons?: string[]
+      policy_ids?: string[]
+      detected_lines?: string[]
+      split_options?: Array<{ line_id: string; query: string }>
+      model?: { model_source?: string; real_model_called?: boolean; degraded?: boolean }
+    }
     evidence?: Evidence[]
     hypotheses?: Hypothesis[]
     action_plan?: ActionItem[]
@@ -115,6 +149,8 @@ export interface RunDetail extends RunSummary {
       write_state_verified: boolean
       failure_reasons?: string[]
       manual_intervention_required?: boolean
+      readback?: { work_order_id?: string | null; actual_inspection_interval_minutes?: number | null; inspection_audit_confirmed?: boolean }
+      execution_failure?: { operation: string; completed_count: number; error_type: string }
       next_steps?: string[]
       baseline_yield: number
       verification_batches: number[]
@@ -132,7 +168,7 @@ export interface RunDetail extends RunSummary {
   }
   report?: {
     report_id: string
-    outcome?: 'completed' | 'rejected' | 'failed' | 'needs_evidence'
+    outcome?: 'read_only' | 'completed' | 'rejected' | 'failed' | 'needs_evidence'
     conclusion: string
     evidence_count: number
     data_notice: string
@@ -214,19 +250,37 @@ export interface AuditLog {
 export interface EvaluationProfile {
   version: string
   status: string
-  sample_size: number
+  sample_size?: number
   complete_task_success_rate: number
   grounded_hypothesis_rate: number
   tool_selection_accuracy: number
   model_success_rate?: number | null
-  p95_response_time_ms: number
-  average_tokens: number
+  p95_response_time_ms?: number | null
+  average_tokens?: number | null
   average_cost_usd?: number | null
+}
+
+export interface DecisionCase {
+  id: string
+  group: string
+  sample: unknown
+  passed: boolean
+  expected: unknown
+  actual: unknown
+  latency_ms?: number
+  legacy?: boolean
 }
 
 export interface EvaluationReport {
   generated_at: string
   profile: string
+  checks?: { total: number; passed: number }
+  decisions?: {
+    total: number; passed: number; workflow_p95_ms: number; negative_plan_cases: number
+    legacy_false_plans: number; critic_false_plans: number
+    rows?: DecisionCase[]
+    groups: Record<string, { total: number; passed: number }>
+  }
   dataset_size: number
   metrics: {
     intent_classification_accuracy: number

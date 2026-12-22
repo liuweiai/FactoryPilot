@@ -95,15 +95,18 @@ public class OutboxService {
     }
 
     public void append(WorkOrder order, String eventType) {
+        append(order.id(), order.version(), eventType, order, System.currentTimeMillis());
+    }
+
+    void append(String orderId, long version, String eventType, Object payload, long now) {
         try {
-            long now = System.currentTimeMillis();
             jdbc.update("""
                     INSERT INTO mes_outbox
                         (id,aggregate_id,aggregate_version,event_type,payload,status,
                          attempts,available_at,lease_until,created_at)
                     VALUES(?,?,?,?,?,'PENDING',0,?,0,?)
-                    """, UUID.randomUUID().toString(), order.id(), order.version(), eventType,
-                    json.writeValueAsString(order), now, now);
+                    """, UUID.randomUUID().toString(), orderId, version, eventType,
+                    json.writeValueAsString(payload), now, now);
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("Unable to serialize outbox event", exception);
         }

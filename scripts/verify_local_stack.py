@@ -29,8 +29,10 @@ class Client:
         self.base = base
         self.opener = build_opener(ProxyHandler({}), HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
-    def call(self, method: str, path: str, data=None, key=None, expected=(200, 201, 202)):
+    def call(self, method: str, path: str, data=None, key=None, expected=(200, 201, 202), *, internal_key=None):
         headers = {"Content-Type": "application/json"}
+        if internal_key:
+            headers["X-Gateway-Secret"] = internal_key
         if key:
             headers["Idempotency-Key"] = key
         req = Request(self.base + path, method=method, headers=headers,
@@ -85,7 +87,7 @@ def main():
                JWT_SECRET="factorypilot-acceptance-jwt-secret-isolated-2026",
                CORE_SHARED_SECRET="factorypilot-acceptance-core-secret-isolated",
                GATEWAY_SHARED_SECRET="factorypilot-acceptance-gateway-secret-isolated",
-               CORE_OUTBOX_POLL_MS="250", CORE_OUTBOX_MAX_ATTEMPTS="8",
+               CORE_DEMO_INSPECTIONS="true", CORE_OUTBOX_POLL_MS="250", CORE_OUTBOX_MAX_ATTEMPTS="8",
                WORK_ORDER_BACKEND="java", REQUIRE_GATEWAY_AUTH="true",
                DATA_BACKEND="sqlite", DATABASE_PATH=str(evidence / "agent.db"),
                CHECKPOINT_PATH=str(evidence / "checkpoints.db"),
@@ -129,7 +131,7 @@ def main():
         operator.login("operator")
         supervisor.call("POST", "/api/auth/login", {"username": "supervisor"}, expected=(400,))
         supervisor.call("POST", "/api/auth/login", {"username": "supervisor", "password": None}, expected=(400,))
-        record("malformed login requests return400 instead of500")
+        record("malformed login requests return 400 instead of 500")
         payload = {"deviceId": "DEV-L02-LASER", "lineId": "LINE-02", "priority": "P1",
                    "title": "Synthetic optical maintenance", "description": "Inspect optical module and record a synthetic maintenance result."}
         operator.call("POST", "/api/work-orders", payload, "unauthorized-create", expected=(403,))
@@ -196,8 +198,12 @@ def main():
             value = supervisor.call("GET", run_path)
             assert value["status"] != "failed", value.get("error")
             return value if value["status"] == "awaiting_approval" else None
-        eventually(awaiting)
-        supervisor.call("POST", run_path + "/approval", {"approved": True, "comment": "Synthetic acceptance approval", "approver": "forged-client-name"})
+        pending = eventually(awaiting)
+        assert pending["state"]["evidence_assessment"]["status"] == "ready"
+        supervisor.call("POST", run_path + "/approval", {"approved": True, "approver": "test"}, expected=(422,))
+        supervisor.call("POST", run_path + "/approval", {"approved": True, "plan_hash": "0" * 64, "approver": "test"}, expected=(409,))
+        supervisor.call("POST", run_path + "/approval", {"approved": True, "comment": "Synthetic acceptance approval",
+            "approver": "forged-client-name", "plan_hash": pending["state"]["plan_hash"]})
         def completed():
             value = supervisor.call("GET", run_path)
             assert value["status"] != "failed", value.get("error")
@@ -214,6 +220,57 @@ def main():
         with sqlite3.connect(evidence / "agent.db") as db:
             assert db.execute("SELECT COUNT(*) FROM mes_event_inbox").fetchone()[0] >= 6
         record("Java outbox events reach durable Python inbox")
+        agent_order = next(item for item in orders if item.get("runId") == run["id"])
+        assert completed_run["state"]["production_analysis"]["recovery_validation"]["status"] == "awaiting_maintenance"
+        inspection_path = "/api/work-orders/" + agent_order["id"] + "/demo-inspections"
+        sample = {"sequence": 1, "criticalDefect": False, "yieldRate": 96.8}
+        supervisor.call("POST", inspection_path, sample, expected=(409,))
+        operator.call("POST", inspection_path, sample, expected=(403,))
+        record("demo observations blocked before repair acceptance and for operator role")
+        for action in ("CLAIM", "START", "SUBMIT", "VERIFY"):
+            actor = supervisor if action == "VERIFY" else operator
+            agent_order = actor.call("POST", "/api/work-orders/" + agent_order["id"] + "/transitions",
+                {"version": agent_order["version"], "action": action, "comment": "Synthetic " + action}, "agent-flow-" + action)
+        eventually(all_delivered)
+        def recovery():
+            return supervisor.call("GET", run_path)["state"]["production_analysis"]["recovery_validation"]
+        eventually(lambda: recovery()["status"] == "observing")
+        for seq, rate in enumerate([96.8, 97.1, 97.4, 98.2], 1):
+            sample = dict(sample, sequence=seq, yieldRate=rate)
+            for duplicate in (False, True):
+                receipt = supervisor.call("POST", inspection_path, sample)
+                assert receipt == {"sequence": seq, "batchId": f"SIM-{seq:03d}", "duplicate": duplicate}
+            eventually(lambda: recovery().get("latest_sequence") == seq)
+            events = [e["payload"] for e in supervisor.call("GET", run_path)["events"] if e["step"] == "quality_batch"]
+            assert len(events) == seq
+            assert events[-1]["payload"]["reportedBy"] == "supervisor"
+            replayed = agent_http.call("POST", "/api/internal/mes-events", events[-1],
+                                       internal_key=env["GATEWAY_SHARED_SECRET"])
+            assert replayed["duplicate"]
+            assert recovery()["release_condition_met"] == (seq == 4)
+        assert recovery()["observed_batches"] == [96.8, 97.1, 97.4, 98.2]
+        assert recovery()["recent_batches"][-1]["reported_by"] == "supervisor"
+        supervisor.call("POST", inspection_path, dict(sample, yieldRate=99.1), expected=(409,))
+        record("real Java verification, four QA batches through outbox, duplicate delivery and immutable readings")
+        supervisor.call("POST", inspection_path, {"sequence": 5, "yieldRate": 99.8, "criticalDefect": True})
+        eventually(lambda: recovery().get("latest_sequence") == 5)
+        assert recovery()["status"] == "failed" and recovery()["current_consecutive_batches"] == 0
+        assert not recovery()["release_condition_met"] and recovery()["recent_batches"][-1]["critical_defect"]
+        verify = supervisor.call("GET", run_path)["state"]["verification"]
+        assert verify["write_state_verified"] and verify["readback"]["actual_inspection_interval_minutes"] == 10
+        assert supervisor.call("GET", "/api/work-orders/" + agent_order["id"]) == agent_order
+        eventually(all_delivered)
+        record("a high-yield critical defect resets QA without changing the verified work order")
+        follow = supervisor.call("POST", "/api/runs", {"line_id": "LINE-02", "query": "查询上个月的维修记录",
+                                "mode": "read_only", "follow_up_to": run["id"]})
+        def read_only():
+            value = supervisor.call("GET", "/api/runs/" + follow["id"])
+            return value if value["status"] == "completed" else None
+        detail = eventually(read_only)
+        assert detail["report"]["outcome"] == "read_only" and not detail["state"]["action_plan"]
+        assert detail["state"]["read_plan"]["collectors"] == ["maintenance_data"]
+        assert "（UTC）维修记录共" in detail["report"]["conclusion"]
+        record("gateway forwards linked read-only follow-up without an approval or writes")
         report = {"status": "passed", "checks": results, "data": "isolated synthetic data", "model": "deterministic demo", "database": "H2 file + SQLite"}
         (evidence / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"Evidence: {evidence}", flush=True)

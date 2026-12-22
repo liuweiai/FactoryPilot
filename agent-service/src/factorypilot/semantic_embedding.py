@@ -39,7 +39,9 @@ class SentenceTransformerEmbedding:
 
     @property
     def dimension(self) -> int:
-        return int(self._load().get_sentence_embedding_dimension())
+        model = self._load()
+        read_dimension = getattr(model, "get_embedding_dimension", None) or model.get_sentence_embedding_dimension
+        return int(read_dimension())
 
     def embed(self, text: str) -> list[float]:
         return self._load().encode(text, normalize_embeddings=True).tolist()

@@ -1,32 +1,44 @@
-# FactoryPilot
+# FactoryPilot · MES 生产异常诊断与处置 Agent
 
-**Java＋Agent 业务版本（v0.2）**：新增 Java21 工单业务核心，支持人工建单、并发接单、维修处理、主管验收、事务审计、请求幂等，以及 Outbox/Inbox 事件恢复。原有 Agent 继续负责生产异常取证和诊断；审批后的维修工单由 Java 创建并独立读回验证。
+产线人员可以查维修记录、分析良率下降，也可以申请创建工单。系统按问题选择数据源，给出能点开原文的根因假设。处置需要有对应的批次、告警和已审核规范。主管查看实际写入参数后批准，系统才调用 Java 工单服务，随后独立回读结果。
 
-- [新版运行说明](docs/JAVA_AGENT_QUICKSTART.md)
-- [Java 与 Agent 架构、事务和当前边界](docs/JAVA_AGENT_ARCHITECTURE.md)
-- [校招面试与简历准备](docs/CAMPUS_JAVA_INTERVIEW.md)
-- [本轮验证记录](docs/JAVA_AGENT_VERIFICATION.md)
-- [优化交付与最新验证](docs/OPTIMIZATION_RESULTS.md)
-- [Redis与Agent安全、容量和检索优化：最新交付](docs/REDIS_AI_OPTIMIZATION_RESULTS.md)
-- [并发与JVM测量](docs/OPTIMIZATION_CONCURRENCY.md) · [MySQL执行计划与分页](docs/OPTIMIZATION_SQL.md) · [故障恢复](docs/OPTIMIZATION_RECOVERY.md)
+**本项目使用合成 MES 数据。** 常规演示使用本地规则和 BM25。外部模型、Milvus、独立 MCP 服务和 Celery 可按需启用。示例里的良率和处置阈值仅用于模拟。
 
-Windows 本地演示入口（Java21、Node20+、已安装 Agent 依赖）：`./scripts/run-local.ps1`。该脚本默认使用本地 H2/SQLite 和确定性模型，不依赖 Docker；完整组件环境仍可使用下文 Docker Compose。旧 Word 手册尚未更新 Java 业务核心，以以上新版文档为准。
+[三分钟演示和验证记录](docs/FACTORYPILOT_UPGRADE.md) · [200 项回归报告](evals/report.md) · [审批界面](docs/verification/decision-v2/approval.png) · [验收后质检](docs/verification/decision-v2/quality.png) · [评测中心](docs/verification/decision-v2/evaluation.png)
 
-FactoryPilot 是一个面向 MES 场景的“生产异常诊断与闭环处置 Agent”。它会并行查询生产、质量、告警、维修和知识数据，形成带引用的根因假设；高风险写操作在 LangGraph checkpoint 处暂停，只有具备权限的人员审批后，才会通过受控 MCP 工具执行并生成事故报告。
+![主管在诊断页核对良率变化、根因证据与待审批操作](docs/verification/decision-v2/pending.png)
 
-全部业务数据均为确定性合成数据，不包含实习公司数据。
+无需启动服务即可[查看桌面和手机画稿](docs/verification/decision-v2/figma/README.md)。下载仓库后用浏览器打开同目录的 `index.html`，可离线演示从新建诊断到主管审批的流程。
 
-## 项目亮点
+```powershell
+# 已安装 Python 依赖、Java 21、Maven 与 Node 20+，首次运行自动构建
+.\scripts\run-local.ps1 -FreshDemo
+```
 
-- **完整的 Agent 业务闭环**：使用 LangGraph 显式编排异常分类、四路并行取证、统计分析、根因推理、处置计划、人工审批、受控执行与结果验证，最终生成带证据引用的事故报告。
-- **统计证据先于模型推理**：通过确定性程序计算最近 20 个批次良率趋势、异常前后均值变化、工艺参数与缺陷率相关性及告警时间重合，将计算结果作为 RCA 输入，使根因假设有可核查的数据依据。
-- **可追溯的多源知识检索**：融合 Milvus 向量相似度与词法得分检索设备手册和 SOP，并结合 Neo4j 故障路径及 A2A 厂商专家意见补充证据；模型结构化输出经过 Schema 和证据 ID 校验。
-- **人工审批与工具权限双重约束**：Spring Security、JWT 和 RBAC 校验审批权限，LangGraph `interrupt` 在业务写操作前持久化暂停；Action MCP 再次核对服务端审批记录，并执行动作白名单、参数校验和调用审计。
-- **异步调度与持久化恢复**：运行创建/审批与任务意图同事务持久化，独立发布器对Celery重试与对账，SQL执行租约与代际保护结合checkpoint恢复；忙租约不消耗业务失败预算，真实Broker中断和worker强杀已验证。
-- **实时进度与执行结果可核查**：React 通过 SSE 展示执行时间线，事件持久化后按游标补发；执行后读回工单和抽检配置，验证不符时生成失败报告与人工核查建议。
-- **评测与交付配套完整**：建立 80 条合成数据回归集，覆盖意图、检索和困难/安全场景，配套 Python、Java 和前端测试、LangSmith 观测入口及 Docker Compose 多服务部署。
+打开 [本地控制台](http://localhost:5173/?view=console)，用演示主管登录。选择“查维修记录”，点击“只读查询”。查看结果后，点右上角“新建诊断”，选择“2 号线处置示例”并点击“启动诊断”。对比两次任务调用的数据源和审批要求。已有 Java 构建产物时可附加 `-SkipBuild`。每次 `-FreshDemo` 都新建一套隔离数据，之前的数据库会保留。
 
-## 项目文档
+要演示维修后的效果验证，可用第二个浏览器会话登录维修员，领取、开始处理并提交验收。主管验收后从工单返回诊断页，即可[手动模拟六批质检](docs/FACTORYPILOT_UPGRADE.md#维修验收后如何验证)。即使良率达到 99%，只要出现关键缺陷，连续达标数仍会归零。
+
+## 主要实现
+
+- **按需取证**　明确查询只调用所需的读取工具。诊断并行查询生产质量、设备告警、维修记录和知识库。多线任务先确认范围，用户可分线发起独立只读诊断。
+- **补证与复核**　LangGraph 在证据有缺口时最多追加一轮受限只读调用。程序计算连续批次良率、参数相关性与告警时间重合。模型输出需通过结构、引用、假设方向、设备型号和 SOP 校验。
+- **知识检索**　支持中文 BM25 和本地 BGE 语义向量，按 RRF 融合后用标题与正文匹配重排。保留章节、版本和检索分数，支持 Markdown 分段导入、增量同步与词法降级。
+- **可核对的审批**　React 通过 SSE 展示时间线和证据，审批界面列出每项参数与适用规范。LangGraph `interrupt` 暂停，审批绑定计划摘要，写工具复核权限、对象和参数。
+- **分步执行和恢复**　工单与抽检分别保存回执，超时停止后续写入并回读。质量恢复依赖维修验收和后续质检事件。任务意图与业务状态同事务入库，SQL 租约和执行代际约束 Celery Worker。
+- **可复现评测**　80 条基础回归、8 条边界验收与 112 项决策专项。控制台支持按组查看样本、预期、实测和失败项。另有真实 Java、MySQL、MCP、Redis 联调与故障演练记录。
+
+![点击假设下方的证据编号，查看告警原文和来源](docs/verification/decision-v2/citation.png)
+
+## 相关资料
+
+- [当前版本的诊断、审批、质检、实测边界和演示](docs/FACTORYPILOT_UPGRADE.md)
+- [Java 本地运行说明](docs/JAVA_AGENT_QUICKSTART.md) · [业务事务与架构](docs/JAVA_AGENT_ARCHITECTURE.md) · [Java 验证记录](docs/JAVA_AGENT_VERIFICATION.md)
+- [早期优化记录](docs/OPTIMIZATION_RESULTS.md) · [Redis 和容量验证](docs/REDIS_AI_OPTIMIZATION_RESULTS.md)
+- [并发与 JVM 测量](docs/OPTIMIZATION_CONCURRENCY.md) · [MySQL 执行计划与分页](docs/OPTIMIZATION_SQL.md) · [故障恢复](docs/OPTIMIZATION_RECOVERY.md)
+- [校招面试材料](docs/CAMPUS_JAVA_INTERVIEW.md)
+
+以下 Word 和早期项目手册保留当时的实现，最新工作流与评测口径以本文和当前代码为准。
 
 - [项目梳理（Word）](docs/FactoryPilot项目梳理.docx)：36 页，从业务问题到代码实现的完整拆解，含分层架构、16 个节点的执行链路、关键技术专题、工程细节清单与已知限制。
 - [面试手册（Word）](docs/FactoryPilot面试手册.docx)：58 页，103 道题覆盖 12 个模块，每题给出「一句话回答 / 展开要点 / 追问链 / 兜底话术」，附数字速记表与反问清单。
@@ -40,18 +52,18 @@ FactoryPilot 是一个面向 MES 场景的“生产异常诊断与闭环处置 A
 - LLM 前置确定性统计节点：计算最近 20 批次趋势、异常前后均值、工艺参数与缺陷率 Pearson 相关性、告警时间重合及连续三批恢复条件；统计结果作为 RCA 证据而非让模型直接猜测。
 - SQLite 本地模式与 MySQL 8 生产化数据模式；所有查询参数化，Agent 没有任意 SQL 执行能力。
 - 10 台设备、1000+ 告警、500 个批次、100+ 维修记录、30 份手册/SOP。
-- Milvus 向量检索与关键词分数融合重排，结果包含文档、章节、版本和分数；故障时可配置降级到本地检索。
+- Milvus 向量与 BM25 排名融合重排，结果包含文档、章节、版本和分数；故障时可配置降级到本地检索。
 - `mes-mcp`、`knowledge-mcp`、`action-mcp` 三个真实 MCP v2 Streamable HTTP Server。
 - MCP Client 超时、有限重试、结构化输出解析；所有工具调用写入审计日志。
 - Spring Boot WebFlux 网关、JWT HttpOnly Cookie、RBAC；只有 `SUPERVISOR`/`ADMIN` 可审批。
 - 网关向 Agent Service 注入共享密钥，生产模式禁止绕过网关直接访问业务 API。
 - SQLite checkpoint 持久化；服务重启后可按同一 `thread_id` 恢复人工审批任务。
-- Redis 提供跨进程任务锁、SSE 事件唤醒和 A2A 任务状态缓存；MySQL 仍是业务状态与事件的最终事实来源。
+- Redis 提供 SSE 事件唤醒和 A2A 任务状态缓存；MySQL 仍是业务状态与事件的最终事实来源。
 - Celery + Redis Broker 将诊断与审批恢复任务投递到独立 Worker，支持 late ack、Worker 丢失拒绝、有限重试和确定性任务 ID。
 - Neo4j 保存“设备型号—部件—故障模式—症状—措施—SOP”故障路径，使用参数化只读 Cypher 为 RCA 增加多跳关系证据。
 - 独立设备厂商专家 Agent 通过 A2A v0.3 Agent Card 和 JSON-RPC `message/send` 对外提供能力，内部 LangGraph 节点仍直接编排。
 - React + TypeScript 操作台展示执行时间线、20 批趋势、统计证据、相关性、证据链、审批方案与报告。
-- pytest、MCP 协议测试、Spring Security 集成测试、前端构建、80 条本地回归集、真实 DeepSeek 配置对比与 LangSmith 在线评测入口。
+- pytest、MCP 协议测试、Spring Security 集成测试、前端构建、200 项合成检查、可选真实模型和 LangSmith 在线评测入口。
 
 ## 架构与工作流
 
@@ -68,27 +80,36 @@ React :3000
 
 ```mermaid
 flowchart TD
-    U[生产异常] --> T[TriageAgent]
-    T --> M[MES / 质量]
-    T --> A[设备告警]
-    T --> H[维修记录]
-    T --> K[Milvus SOP 检索]
-    M --> S[确定性统计分析]
+    U[发起任务] --> T{核对产线、设备和意图}
+    T -->|范围冲突或不明确| N[提示补充或分线只读查询]
+    T -->|指定数据源查询| Q[按需读取] --> RO[只读报告]
+    T -->|诊断或申请方案| F[并行取证]
+    F --> M[生产和质量]
+    F --> A[设备告警]
+    F --> H[维修记录]
+    F --> K[知识库]
+    M --> S[汇总证据并计算批次窗口]
     A --> S
-    S --> G[Neo4j 故障路径]
-    S --> A2A[A2A 厂商专家]
-    S --> R[RCAAgent]
-    G --> R
-    A2A --> R
-    H --> R
-    K --> R
-    R --> C[证据与置信度检查]
-    C --> P[ActionAgent 处置计划]
-    P --> I{LangGraph interrupt}
-    I -->|拒绝| X[零写操作安全终止]
-    I -->|主管批准| E[action-mcp 受控写入]
-    E --> V[结果验证]
-    V --> O[事故报告]
+    H --> S
+    K --> S
+    S --> B[按缺口补查规范或告警，最多一轮]
+    B --> G[可选 Neo4j 与 A2A 证据]
+    G --> RCA[生成结构化根因假设]
+    RCA --> C{复核引用、主因、统计和 SOP}
+    C -->|只读| RO
+    C -->|不满足| N
+    C -->|符合处置条件| P[生成计划并持久化暂停]
+    P --> I{主管核对参数及计划摘要}
+    I -->|拒绝| X[终止且不写入]
+    I -->|批准| O[创建维修单并记录回执]
+    O -->|成功| J[修改抽检周期并记录回执]
+    O -->|异常| V[回读工单、抽检和审计]
+    J --> V
+    V -->|未确认| L[保留回执并提示人工核查]
+    V -->|写入已确认| W[等待维修验收及后续质检事件]
+    W --> Y{连续三批良率达到 97% 且无关键缺陷}
+    Y -->|是| Z[提示人工复核，保留抽检设置]
+    Y -->|否| W
 ```
 
 ## 推荐启动：完整 Docker 环境
@@ -105,8 +126,8 @@ docker compose ps
 
 | 用户名 | 密码 | 角色 |
 | --- | --- | --- |
-| `operator` | `operator123` | 只读和发起诊断 |
-| `supervisor` | `supervisor123` | 发起诊断、批准/拒绝 |
+| `operator` | `operator123` | 发起诊断、查询、领取工单和提交维修结果 |
+| `supervisor` | `supervisor123` | 发起诊断、批准或拒绝计划、验收维修工单 |
 | `admin` | `admin123` | 管理员演示角色 |
 
 常用地址：
@@ -141,7 +162,7 @@ python -m venv .venv
 .\scripts\run-local.ps1 -JavaHome 'C:\Program Files\Java\jdk-21'
 ```
 
-脚本启动前端、网关、Java工单服务和Agent四个进程。打开 <http://localhost:5173/?view=work-orders>；Ctrl+C停止本次进程。使用独立的 `data/local-agent.db`、`data/local-checkpoints.db` 和 `data/mes-core.mv.db`。更多参数见[运行说明](docs/JAVA_AGENT_QUICKSTART.md)。
+脚本启动前端、网关、Java工单服务和Agent四个进程。打开 <http://localhost:5173/?view=console>；Ctrl+C停止本次进程。使用独立的 `data/local-agent.db`、`data/local-checkpoints.db` 和 `data/mes-core.mv.db`。更多参数见[运行说明](docs/JAVA_AGENT_QUICKSTART.md)。
 
 ## 配置生产化组件
 
@@ -179,7 +200,8 @@ Docker Compose 默认使用 `mysql + redis/celery + milvus + neo4j + mcp + a2a +
 | `POST` | `/api/runs` | 已登录 | 创建诊断任务 |
 | `GET` | `/api/runs/{id}` | 已登录 | 状态、证据、审批与报告 |
 | `GET` | `/api/runs/{id}/events` | 已登录 | SSE 执行时间线 |
-| `POST` | `/api/runs/{id}/approval` | 主管/管理员 | 审批并恢复 checkpoint |
+| `POST` | `/api/runs/{id}/approval` | 主管/管理员 | 批准必须提交当前版本的 `plan_hash`，拒绝可不传。审批后恢复 checkpoint |
+| `POST` | `/api/work-orders/{id}/demo-inspections` | 主管/管理员 | 默认关闭。仅隔离演示支持，给已验收的 Agent 工单录入下一批模拟读数 |
 
 审批人由网关根据 JWT 身份写入，客户端提交的 `approver` 不会被信任。`action-mcp` 还会再次读取服务端审批记录，并校验设备、产线、枚举、参数范围和单次执行上限。
 
@@ -189,23 +211,24 @@ Docker Compose 默认使用 `mysql + redis/celery + milvus + neo4j + mcp + a2a +
 .\.venv\Scripts\python.exe -m pytest agent-service\tests -q
 .\.venv\Scripts\python.exe evals\evaluate.py
 cd frontend
+npm test
 npm run build
 cd ..\mes-gateway
 mvn test
+cd ..\mes-core
+mvn verify
 ```
 
-综合评测报告见 [evals/report.md](evals/report.md)，原始在线结果见 [evals/profile_report.json](evals/profile_report.json) 与 [evals/langsmith_report.json](evals/langsmith_report.json)。数据为确定性合成数据，报告中的高分只用于验证工作流回归，不能代表真实工厂数据上的模型泛化能力。
-
-当前回归集共 80 条：30 条意图、25 条检索和 25 条困难/安全场景。困难场景包含信息不足、证据冲突、MCP 超时/空结果、模型非法 JSON、Prompt Injection、越权写入、重复审批/执行、无告警良率下降、多设备输入和 SQL 注入标识符。报告会保留失败案例；`profile_report.json` 不存在时，在线模型行显示 `not_run`，不会使用假造数据补表。
-
-使用已配置的真实 DeepSeek Key 对比词法 RAG 与 Milvus 融合重排：
+[离线回归报告](evals/report.md)包含 200 项独立检查。专项中的 20 项运行本地 LangGraph，其他专项为函数级断言。25 条单标签检索题使用 Hit@4，引用 ID 校验只检查能否定位来源。另有[本地 BGE 与 BM25 对照实验](docs/verification/decision-v2/retrieval.json)，独立计算多标签 Recall@4、MRR@4 和无关问题拒答情况。
 
 ```powershell
-.\.venv\Scripts\python.exe evals\profile_benchmark.py
-.\.venv\Scripts\python.exe evals\evaluate.py
+# 在项目根目录执行。默认使用隔离数据库和本地规则
+.\.venv\Scripts\python.exe evals\profile_benchmark.py --output .test-tmp\profiles-offline.json
+# 可选，需要本地模型目录
+.\.venv\Scripts\python.exe evals\retrieval_benchmark.py --model-path <本地模型目录> --output .test-tmp\retrieval.json
 ```
 
-在线配置仅运行小样本冒烟对比并记录完整任务成功率、有据可依率、工具准确率、P95 和 Token；未配置供应商单价时成本保持为空。正式简历数据应增加运行次数和固定模型版本后再引用。
+`profile_benchmark.py` 按 10 个场景分别核对读取工具、待审批动作和实际调用。只有指定 `--live` 才发送合成样本至配置的外部模型，可能产生费用。指定 `--with-milvus` 会向配置的 Milvus 写入独立测试集合，集合名记录在输出中。脚本单独统计工具选择模型与根因模型的调用，未知成本保留为空。此前的 [在线模型记录](evals/profile_report.json) 和 [LangSmith 记录](evals/langsmith_report.json) 仅供追溯。
 
 LangSmith 在线数据集与回归实验：
 
@@ -239,7 +262,7 @@ docker compose up -d --build --force-recreate agent-service
 
 `OPENAI_*` 是 OpenAI 兼容协议配置名，可用于 DeepSeek；Key 只保存在 `.env`，不要提交到 Git。
 
-默认 `LLM_FAIL_OPEN=true`。当模型服务超时或网络不可达时，RCA 节点会降级到确定性证据规则，并在时间线与假设元数据中标记 `degraded=true`，不会把降级结果伪装成模型结果。Docker 需要代理时可在 `.env` 配置 `HTTP_PROXY/HTTPS_PROXY`，并保留模板中的内部服务 `NO_PROXY` 列表。
+默认 `LLM_FAIL_OPEN=true`。当模型服务超时或网络不可达时，RCA 节点会降级到确定性证据规则，并在时间线与假设元数据中标记 `degraded=true`，降级结果仅供人工参考，不进入处置审批。Docker 需要代理时可在 `.env` 配置 `HTTP_PROXY/HTTPS_PROXY`，并保留模板中的内部服务 `NO_PROXY` 列表。
 
 OpenAI 官方模型示例：
 
@@ -255,11 +278,11 @@ $env:OPENAI_MODEL = "gpt-4.1-mini"
 1. MES MCP 只暴露固定只读方法，服务端持有参数化 SQL。
 2. LangGraph 在所有写副作用之前持久化暂停。
 3. 网关 RBAC 和 action MCP 审批复核形成双层授权。
-4. 写工具只允许创建模拟维修工单和把抽检周期设置为 `5/10/15/30` 分钟。
+4. 当前方案只允许创建对应设备的 P1 模拟维修单，并将指定产线的抽检周期设为 10 分钟。质检达标后仍需人工复核。
 5. 工具调用记录 actor、参数、结果、耗时；事件使用幂等键防止恢复时重复写入。
 6. MCP 网络调用有超时、有限重试和最大工作流循环限制；Milvus 可按配置安全降级。
 7. A2A Client 先发现并校验 Agent Card，只接受同主机 HTTP(S) JSON-RPC endpoint；调用结果和耗时进入统一审计。
-8. Redis 锁使用随机 owner 与原子 compare-and-delete 释放，防止一个 Worker 误释放另一个 Worker 的锁。
+8. Worker 写入受 SQL 租约、心跳及执行代际约束，Redis 通知失效时可从持久事件恢复。
 
 ## 参考
 

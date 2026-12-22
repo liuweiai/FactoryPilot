@@ -1,0 +1,38 @@
+{
+  "status": "passed",
+  "checks": [
+    {
+      "name": "Redis-down strict notification configuration still accepts HTTP202",
+      "passed": true,
+      "response_ms": 191.38
+    },
+    {
+      "name": "SQL workflow reaches approval while notification Redis remains down",
+      "passed": true
+    },
+    {
+      "name": "Startup outage recovers without restarting API; active SSE subscribes",
+      "passed": true,
+      "redis_version": "3.2.100",
+      "subscribers": 1
+    },
+    {
+      "name": "Same HTTP SSE connection receives durable SQL event after actual Redis process kill",
+      "passed": true
+    },
+    {
+      "name": "A2A runtime outage returns explicit process-local degradation",
+      "passed": true
+    },
+    {
+      "name": "API/SSE/A2A recover after Redis restart without application restart",
+      "passed": true,
+      "a2a_task_ttl": 86400,
+      "sse_connections": 1
+    }
+  ],
+  "notes": [
+    "Native Redis process stop/restart; real HTTP and one continuous SSE connection.",
+    "Fresh synthetic SQLite/Redis data only. No Celery, model provider or Docker deployment tested here."
+  ]
+}

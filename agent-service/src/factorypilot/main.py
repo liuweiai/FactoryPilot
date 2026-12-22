@@ -17,6 +17,7 @@ from redis.exceptions import RedisError
 from .config import get_settings
 from .models import ApprovalRequest, AuditLog, RunCreate, RunDetail, RunSummary
 from .service import AgentService
+from .recovery import validate_batch_event
 from .task_queue import TaskDispatcher
 from .async_reads import AsyncReadPool, ReadCapacityExceeded
 from .admission import AdmissionError
@@ -117,6 +118,10 @@ def receive_mes_event(payload: MesEventRequest, request: Request) -> dict[str, b
     if run_id is not None and (not isinstance(run_id, str) or len(run_id) > 64):
         raise HTTPException(status_code=422, detail="MES event runId is invalid")
     try:
+        validate_batch_event(event)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=422, detail="质检事件参数或时间格式不正确") from None
+    try:
         inserted = get_service(request).database.receive_mes_event(event)
     except KeyError:
         raise HTTPException(status_code=404, detail="MES event references an unknown run") from None
@@ -214,6 +219,8 @@ def approve_run(
     request: Request,
 ) -> dict:
     service = get_service(request)
+    if payload.approved and not payload.plan_hash:
+        raise HTTPException(status_code=422, detail="批准前请刷新任务并提交已核对的计划摘要")
     try:
         approval = service.approve(run_id, payload)
     except KeyError:

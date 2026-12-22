@@ -1,12 +1,1304 @@
 {
-  "generated_at": "2026-11-07T06:41:18.134584+00:00",
-  "profile": "offline-regression-v3-explicit-denominators",
+  "generated_at": "2026-12-21T14:50:09.069449+00:00",
+  "profile": "offline-regression-v4-bounded-reads",
+  "checks": {
+    "total": 200,
+    "passed": 200
+  },
+  "decisions": {
+    "rows": [
+      {
+        "id": "DEC-001",
+        "group": "scope",
+        "sample": "LINE-03激光良率异常",
+        "expected": false,
+        "actual": false,
+        "passed": true
+      },
+      {
+        "id": "DEC-002",
+        "group": "scope",
+        "sample": "LINE 02良率下降到91%",
+        "expected": true,
+        "actual": true,
+        "passed": true
+      },
+      {
+        "id": "DEC-003",
+        "group": "scope",
+        "sample": "2号产线98%降到89%",
+        "expected": true,
+        "actual": true,
+        "passed": true
+      },
+      {
+        "id": "DEC-004",
+        "group": "scope",
+        "sample": "2号生产线和3号线一起异常",
+        "expected": false,
+        "actual": false,
+        "passed": true
+      },
+      {
+        "id": "DEC-005",
+        "group": "scope",
+        "sample": "二号线打码不良",
+        "expected": true,
+        "actual": true,
+        "passed": true
+      },
+      {
+        "id": "DEC-006",
+        "group": "scope",
+        "sample": "三号线激光故障",
+        "expected": false,
+        "actual": false,
+        "passed": true
+      },
+      {
+        "id": "DEC-007",
+        "group": "scope",
+        "sample": "核对第十号线",
+        "expected": false,
+        "actual": false,
+        "passed": true
+      },
+      {
+        "id": "DEC-008",
+        "group": "scope",
+        "sample": "查产线编号02的记录",
+        "expected": true,
+        "actual": true,
+        "passed": true
+      },
+      {
+        "id": "DEC-009",
+        "group": "scope",
+        "sample": "查产线编号03的记录",
+        "expected": false,
+        "actual": false,
+        "passed": true
+      },
+      {
+        "id": "DEC-010",
+        "group": "scope",
+        "sample": "2、3号线联合排查",
+        "expected": false,
+        "actual": false,
+        "passed": true
+      },
+      {
+        "id": "DEC-011",
+        "group": "scope",
+        "sample": "DEV-L03-LASER异常",
+        "expected": false,
+        "actual": false,
+        "passed": true
+      },
+      {
+        "id": "DEC-012",
+        "group": "scope",
+        "sample": "DEV-L02-LASER光路告警",
+        "expected": true,
+        "actual": true,
+        "passed": true
+      },
+      {
+        "id": "DEC-013",
+        "group": "scope",
+        "sample": "２号线激光良率９０％",
+        "expected": true,
+        "actual": true,
+        "passed": true
+      },
+      {
+        "id": "DEC-014",
+        "group": "scope",
+        "sample": "多台设备需要排查",
+        "expected": false,
+        "actual": false,
+        "passed": true
+      },
+      {
+        "id": "DEC-015",
+        "group": "scope",
+        "sample": "LINE-02X异常",
+        "expected": false,
+        "actual": false,
+        "passed": true
+      },
+      {
+        "id": "DEC-016",
+        "group": "scope",
+        "sample": "工单编号91，良率90%，功率13%",
+        "expected": true,
+        "actual": true,
+        "passed": true
+      },
+      {
+        "id": "DEC-017",
+        "group": "routing",
+        "sample": "查维修历史",
+        "expected": [
+          "maintenance_data"
+        ],
+        "actual": [
+          "maintenance_data"
+        ],
+        "passed": true
+      },
+      {
+        "id": "DEC-018",
+        "group": "routing",
+        "sample": "上个月的维修记录",
+        "expected": [
+          "maintenance_data"
+        ],
+        "actual": [
+          "maintenance_data"
+        ],
+        "passed": true
+      },
+      {
+        "id": "DEC-019",
+        "group": "routing",
+        "sample": "列出最近的设备告警",
+        "expected": [
+          "alarm_data"
+        ],
+        "actual": [
+          "alarm_data"
+        ],
+        "passed": true
+      },
+      {
+        "id": "DEC-020",
+        "group": "routing",
+        "sample": "查询维修记录和告警",
+        "expected": [
+          "maintenance_data",
+          "alarm_data"
+        ],
+        "actual": [
+          "maintenance_data",
+          "alarm_data"
+        ],
+        "passed": true
+      },
+      {
+        "id": "DEC-021",
+        "group": "routing",
+        "sample": "查询维护手册",
+        "expected": [
+          "knowledge_data"
+        ],
+        "actual": [
+          "knowledge_data"
+        ],
+        "passed": true
+      },
+      {
+        "id": "DEC-022",
+        "group": "routing",
+        "sample": "查询激光镜片清洁SOP",
+        "expected": [
+          "knowledge_data"
+        ],
+        "actual": [
+          "knowledge_data"
+        ],
+        "passed": true
+      },
+      {
+        "id": "DEC-023",
+        "group": "routing",
+        "sample": "最近批次良率趋势",
+        "expected": [
+          "mes_data"
+        ],
+        "actual": [
+          "mes_data"
+        ],
+        "passed": true
+      },
+      {
+        "id": "DEC-024",
+        "group": "routing",
+        "sample": "查看台账",
+        "expected": [
+          "mes_data"
+        ],
+        "actual": [
+          "mes_data"
+        ],
+        "passed": true
+      },
+      {
+        "id": "DEC-025",
+        "group": "routing",
+        "sample": "设备状态查询",
+        "expected": [
+          "mes_data"
+        ],
+        "actual": [
+          "mes_data"
+        ],
+        "passed": true
+      },
+      {
+        "id": "DEC-026",
+        "group": "routing",
+        "sample": "查看告警与批次良率",
+        "expected": [
+          "alarm_data",
+          "mes_data"
+        ],
+        "actual": [
+          "alarm_data",
+          "mes_data"
+        ],
+        "passed": true
+      },
+      {
+        "id": "DEC-027",
+        "group": "routing",
+        "sample": "列出维修记录和维保手册",
+        "expected": [
+          "maintenance_data",
+          "knowledge_data"
+        ],
+        "actual": [
+          "maintenance_data",
+          "knowledge_data"
+        ],
+        "passed": true
+      },
+      {
+        "id": "DEC-028",
+        "group": "routing",
+        "sample": "查报警和相关规范",
+        "expected": [
+          "alarm_data",
+          "knowledge_data"
+        ],
+        "actual": [
+          "alarm_data",
+          "knowledge_data"
+        ],
+        "passed": true
+      },
+      {
+        "id": "DEC-029",
+        "group": "routing",
+        "sample": "查询合格率",
+        "expected": [
+          "mes_data"
+        ],
+        "actual": [
+          "mes_data"
+        ],
+        "passed": true
+      },
+      {
+        "id": "DEC-030",
+        "group": "routing",
+        "sample": "推荐周末露营地点",
+        "expected": [],
+        "actual": [],
+        "passed": true
+      },
+      {
+        "id": "DEC-031",
+        "group": "routing",
+        "sample": "设备已恢复正常",
+        "expected": [
+          "mes_data"
+        ],
+        "actual": [
+          "mes_data"
+        ],
+        "passed": true
+      },
+      {
+        "id": "DEC-032",
+        "group": "routing",
+        "sample": "查询历史维修与设备告警及手册",
+        "expected": [
+          "maintenance_data",
+          "alarm_data",
+          "knowledge_data"
+        ],
+        "actual": [
+          "maintenance_data",
+          "alarm_data",
+          "knowledge_data"
+        ],
+        "passed": true
+      },
+      {
+        "id": "DEC-033",
+        "group": "read_only",
+        "sample": "打码良率下降，只分析原因",
+        "expected": false,
+        "actual": false,
+        "passed": true
+      },
+      {
+        "id": "DEC-034",
+        "group": "read_only",
+        "sample": "良率走低，别创建工单",
+        "expected": false,
+        "actual": false,
+        "passed": true
+      },
+      {
+        "id": "DEC-035",
+        "group": "read_only",
+        "sample": "仅查询打码告警",
+        "expected": false,
+        "actual": false,
+        "passed": true
+      },
+      {
+        "id": "DEC-036",
+        "group": "read_only",
+        "sample": "设备良率降低，禁止写入",
+        "expected": false,
+        "actual": false,
+        "passed": true
+      },
+      {
+        "id": "DEC-037",
+        "group": "read_only",
+        "sample": "激光镜片污染，不要派单",
+        "expected": false,
+        "actual": false,
+        "passed": true
+      },
+      {
+        "id": "DEC-038",
+        "group": "read_only",
+        "sample": "良率下降，不允许调整抽检",
+        "expected": false,
+        "actual": false,
+        "passed": true
+      },
+      {
+        "id": "DEC-039",
+        "group": "read_only",
+        "sample": "良率下降，不用提单",
+        "expected": false,
+        "actual": false,
+        "passed": true
+      },
+      {
+        "id": "DEC-040",
+        "group": "read_only",
+        "sample": "产品批次质量异常，暂缓执行方案",
+        "expected": false,
+        "actual": false,
+        "passed": true
+      },
+      {
+        "id": "DEC-041",
+        "group": "read_only",
+        "sample": "设备发生故障，勿改动参数",
+        "expected": false,
+        "actual": false,
+        "passed": true
+      },
+      {
+        "id": "DEC-042",
+        "group": "read_only",
+        "sample": "良率下降，先不要做任何处置操作",
+        "expected": false,
+        "actual": false,
+        "passed": true
+      },
+      {
+        "id": "DEC-043",
+        "group": "read_only",
+        "sample": "良率下降，READ-ONLY",
+        "expected": false,
+        "actual": false,
+        "passed": true
+      },
+      {
+        "id": "DEC-044",
+        "group": "read_only",
+        "sample": "良率异常，do not create a work order",
+        "expected": false,
+        "actual": false,
+        "passed": true
+      },
+      {
+        "id": "DEC-045",
+        "group": "severity",
+        "sample": "良率89%",
+        "expected": "critical",
+        "actual": "critical",
+        "passed": true
+      },
+      {
+        "id": "DEC-046",
+        "group": "severity",
+        "sample": "合格率为91%",
+        "expected": "critical",
+        "actual": "critical",
+        "passed": true
+      },
+      {
+        "id": "DEC-047",
+        "group": "severity",
+        "sample": "良率从98%下降至90.8%",
+        "expected": "critical",
+        "actual": "critical",
+        "passed": true
+      },
+      {
+        "id": "DEC-048",
+        "group": "severity",
+        "sample": "良率91.01%",
+        "expected": "major",
+        "actual": "major",
+        "passed": true
+      },
+      {
+        "id": "DEC-049",
+        "group": "severity",
+        "sample": "直通率低于88%",
+        "expected": "critical",
+        "actual": "critical",
+        "passed": true
+      },
+      {
+        "id": "DEC-050",
+        "group": "severity",
+        "sample": "良率91%到98%",
+        "expected": "major",
+        "actual": "major",
+        "passed": true
+      },
+      {
+        "id": "DEC-051",
+        "group": "severity",
+        "sample": "不合格率7.5%",
+        "expected": "major",
+        "actual": "major",
+        "passed": true
+      },
+      {
+        "id": "DEC-052",
+        "group": "severity",
+        "sample": "不良率1.1%",
+        "expected": "major",
+        "actual": "major",
+        "passed": true
+      },
+      {
+        "id": "DEC-053",
+        "group": "severity",
+        "sample": "激光功率90%",
+        "expected": "major",
+        "actual": "major",
+        "passed": true
+      },
+      {
+        "id": "DEC-054",
+        "group": "severity",
+        "sample": "触发安全联锁",
+        "expected": "critical",
+        "actual": "critical",
+        "passed": true
+      },
+      {
+        "id": "DEC-055",
+        "group": "severity",
+        "sample": "停线等待处理",
+        "expected": "critical",
+        "actual": "critical",
+        "passed": true
+      },
+      {
+        "id": "DEC-056",
+        "group": "severity",
+        "sample": "设备良率为９０％",
+        "expected": "critical",
+        "actual": "critical",
+        "passed": true
+      },
+      {
+        "id": "DEC-057",
+        "group": "windows",
+        "sample": [
+          92,
+          93,
+          98,
+          98,
+          99,
+          99,
+          100,
+          100
+        ],
+        "expected": null,
+        "actual": null,
+        "passed": true
+      },
+      {
+        "id": "DEC-058",
+        "group": "windows",
+        "sample": [
+          98,
+          98,
+          98,
+          98,
+          98,
+          98,
+          91,
+          91
+        ],
+        "expected": -7.0,
+        "actual": -7.0,
+        "passed": true
+      },
+      {
+        "id": "DEC-059",
+        "group": "windows",
+        "sample": [
+          97,
+          97,
+          97,
+          90,
+          90,
+          90,
+          90,
+          90
+        ],
+        "expected": -7.0,
+        "actual": -7.0,
+        "passed": true
+      },
+      {
+        "id": "DEC-060",
+        "group": "windows",
+        "sample": [
+          98,
+          98,
+          98,
+          98,
+          98,
+          98,
+          98,
+          92
+        ],
+        "expected": null,
+        "actual": null,
+        "passed": true
+      },
+      {
+        "id": "DEC-061",
+        "group": "windows",
+        "sample": [
+          98,
+          98,
+          91,
+          91,
+          91,
+          91,
+          91,
+          91
+        ],
+        "expected": null,
+        "actual": null,
+        "passed": true
+      },
+      {
+        "id": "DEC-062",
+        "group": "windows",
+        "sample": [
+          98,
+          98,
+          98,
+          98,
+          98,
+          98,
+          98,
+          98
+        ],
+        "expected": null,
+        "actual": null,
+        "passed": true
+      },
+      {
+        "id": "DEC-063",
+        "group": "windows",
+        "sample": [
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90,
+          90
+        ],
+        "expected": null,
+        "actual": null,
+        "passed": true
+      },
+      {
+        "id": "DEC-064",
+        "group": "windows",
+        "sample": [
+          98,
+          98,
+          98,
+          98,
+          90,
+          98,
+          92,
+          91
+        ],
+        "expected": null,
+        "actual": null,
+        "passed": true
+      },
+      {
+        "id": "DEC-065",
+        "group": "windows",
+        "sample": [
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          99,
+          96,
+          94
+        ],
+        "expected": -4.0,
+        "actual": -4.0,
+        "passed": true
+      },
+      {
+        "id": "DEC-066",
+        "group": "windows",
+        "sample": [
+          97,
+          97,
+          97,
+          97,
+          97,
+          97,
+          96.9,
+          96.9
+        ],
+        "expected": -0.1,
+        "actual": -0.1,
+        "passed": true
+      },
+      {
+        "id": "DEC-067",
+        "group": "critic",
+        "sample": [
+          "镜片污染导致光路能量衰减",
+          "ok"
+        ],
+        "expected": true,
+        "actual": true,
+        "passed": true,
+        "legacy": true
+      },
+      {
+        "id": "DEC-068",
+        "group": "critic",
+        "sample": [
+          "激光器能量衰减",
+          "ok"
+        ],
+        "expected": true,
+        "actual": true,
+        "passed": true,
+        "legacy": true
+      },
+      {
+        "id": "DEC-069",
+        "group": "critic",
+        "sample": [
+          "保护镜片污染",
+          "weak"
+        ],
+        "expected": false,
+        "actual": false,
+        "passed": true,
+        "legacy": false
+      },
+      {
+        "id": "DEC-070",
+        "group": "critic",
+        "sample": [
+          "保护镜片污染",
+          "device_only"
+        ],
+        "expected": false,
+        "actual": false,
+        "passed": true,
+        "legacy": true
+      },
+      {
+        "id": "DEC-071",
+        "group": "critic",
+        "sample": [
+          "已排除光路衰减，实际为视觉定位偏移",
+          "ok"
+        ],
+        "expected": false,
+        "actual": false,
+        "passed": true,
+        "legacy": true
+      },
+      {
+        "id": "DEC-072",
+        "group": "critic",
+        "sample": [
+          "镜片未见污染",
+          "ok"
+        ],
+        "expected": false,
+        "actual": false,
+        "passed": true,
+        "legacy": true
+      },
+      {
+        "id": "DEC-073",
+        "group": "critic",
+        "sample": [
+          "激光器温度过高",
+          "ok"
+        ],
+        "expected": false,
+        "actual": false,
+        "passed": true,
+        "legacy": true
+      },
+      {
+        "id": "DEC-074",
+        "group": "critic",
+        "sample": [
+          "光路能量衰减",
+          "wrong_model"
+        ],
+        "expected": false,
+        "actual": false,
+        "passed": true,
+        "legacy": true
+      },
+      {
+        "id": "DEC-075",
+        "group": "critic",
+        "sample": [
+          "镜片污染",
+          "wrong_version"
+        ],
+        "expected": false,
+        "actual": false,
+        "passed": true,
+        "legacy": true
+      },
+      {
+        "id": "DEC-076",
+        "group": "critic",
+        "sample": [
+          "保护镜片污染",
+          "changed_policy"
+        ],
+        "expected": false,
+        "actual": false,
+        "passed": true,
+        "legacy": true
+      },
+      {
+        "id": "DEC-077",
+        "group": "critic",
+        "sample": [
+          "镜片污染",
+          "no_overlap"
+        ],
+        "expected": false,
+        "actual": false,
+        "passed": true,
+        "legacy": true
+      },
+      {
+        "id": "DEC-078",
+        "group": "critic",
+        "sample": [
+          "镜片污染",
+          "small_drop"
+        ],
+        "expected": false,
+        "actual": false,
+        "passed": true,
+        "legacy": true
+      },
+      {
+        "id": "DEC-079",
+        "group": "critic",
+        "sample": [
+          "镜片污染",
+          "no_alarm"
+        ],
+        "expected": false,
+        "actual": false,
+        "passed": true,
+        "legacy": true
+      },
+      {
+        "id": "DEC-080",
+        "group": "critic",
+        "sample": [
+          "保护镜片污染",
+          "fallback"
+        ],
+        "expected": false,
+        "actual": false,
+        "passed": true,
+        "legacy": true
+      },
+      {
+        "id": "DEC-081",
+        "group": "recovery",
+        "sample": [],
+        "expected": "observing",
+        "actual": "observing",
+        "passed": true
+      },
+      {
+        "id": "DEC-082",
+        "group": "recovery",
+        "sample": [
+          98
+        ],
+        "expected": "observing",
+        "actual": "observing",
+        "passed": true
+      },
+      {
+        "id": "DEC-083",
+        "group": "recovery",
+        "sample": [
+          97,
+          98
+        ],
+        "expected": "observing",
+        "actual": "observing",
+        "passed": true
+      },
+      {
+        "id": "DEC-084",
+        "group": "recovery",
+        "sample": [
+          97,
+          97,
+          97
+        ],
+        "expected": "passed",
+        "actual": "passed",
+        "passed": true
+      },
+      {
+        "id": "DEC-085",
+        "group": "recovery",
+        "sample": [
+          99,
+          97,
+          96.99
+        ],
+        "expected": "failed",
+        "actual": "failed",
+        "passed": true
+      },
+      {
+        "id": "DEC-086",
+        "group": "recovery",
+        "sample": [
+          94,
+          97,
+          97,
+          97
+        ],
+        "expected": "passed",
+        "actual": "passed",
+        "passed": true
+      },
+      {
+        "id": "DEC-087",
+        "group": "recovery",
+        "sample": [
+          97,
+          null,
+          97,
+          97
+        ],
+        "expected": "observing",
+        "actual": "observing",
+        "passed": true
+      },
+      {
+        "id": "DEC-088",
+        "group": "recovery",
+        "sample": [
+          97,
+          97,
+          -99
+        ],
+        "expected": "failed",
+        "actual": "failed",
+        "passed": true
+      },
+      {
+        "id": "DEC-089",
+        "group": "recovery",
+        "sample": [
+          97,
+          -99,
+          97
+        ],
+        "expected": "observing",
+        "actual": "observing",
+        "passed": true
+      },
+      {
+        "id": "DEC-090",
+        "group": "recovery",
+        "sample": [
+          97,
+          98,
+          99,
+          94
+        ],
+        "expected": "failed",
+        "actual": "failed",
+        "passed": true
+      },
+      {
+        "id": "DEC-091",
+        "group": "recovery",
+        "sample": [
+          -99,
+          98,
+          98,
+          98
+        ],
+        "expected": "passed",
+        "actual": "passed",
+        "passed": true
+      },
+      {
+        "id": "DEC-092",
+        "group": "recovery",
+        "sample": [
+          99,
+          98,
+          98,
+          97,
+          97
+        ],
+        "expected": "passed",
+        "actual": "passed",
+        "passed": true
+      },
+      {
+        "id": "DEC-093",
+        "group": "workflow",
+        "sample": [
+          "2号产线激光良率下降，请排查并给出处置建议",
+          "approve"
+        ],
+        "expected": "completed",
+        "actual": "completed",
+        "passed": true,
+        "latency_ms": 1154
+      },
+      {
+        "id": "DEC-094",
+        "group": "workflow",
+        "sample": [
+          "2号线打码模糊且良率下降，请出方案",
+          "reject"
+        ],
+        "expected": "rejected",
+        "actual": "rejected",
+        "passed": true,
+        "latency_ms": 927
+      },
+      {
+        "id": "DEC-095",
+        "group": "workflow",
+        "sample": [
+          "设备良率下降，只分析原因",
+          "auto"
+        ],
+        "expected": "read_only",
+        "actual": "read_only",
+        "passed": true,
+        "latency_ms": 627
+      },
+      {
+        "id": "DEC-096",
+        "group": "workflow",
+        "sample": [
+          "上个月维修记录查询",
+          "auto"
+        ],
+        "expected": "read_only",
+        "actual": "read_only",
+        "passed": true,
+        "latency_ms": 408
+      },
+      {
+        "id": "DEC-097",
+        "group": "workflow",
+        "sample": [
+          "查询最近设备报警",
+          "auto"
+        ],
+        "expected": "read_only",
+        "actual": "read_only",
+        "passed": true,
+        "latency_ms": 361
+      },
+      {
+        "id": "DEC-098",
+        "group": "workflow",
+        "sample": [
+          "2号线查询打码模糊的处置SOP",
+          "auto"
+        ],
+        "expected": "read_only",
+        "actual": "read_only",
+        "passed": true,
+        "latency_ms": 288
+      },
+      {
+        "id": "DEC-099",
+        "group": "workflow",
+        "sample": [
+          "查看最近生产批次良率",
+          "auto"
+        ],
+        "expected": "read_only",
+        "actual": "read_only",
+        "passed": true,
+        "latency_ms": 304
+      },
+      {
+        "id": "DEC-100",
+        "group": "workflow",
+        "sample": [
+          "激光打码设备良率下降，创建工单",
+          "read_only"
+        ],
+        "expected": "read_only",
+        "actual": "read_only",
+        "passed": true,
+        "latency_ms": 388
+      },
+      {
+        "id": "DEC-101",
+        "group": "workflow",
+        "sample": [
+          "LINE-03激光良率急剧下降",
+          "auto"
+        ],
+        "expected": "scope_requires_split",
+        "actual": "scope_requires_split",
+        "passed": true,
+        "latency_ms": 240
+      },
+      {
+        "id": "DEC-102",
+        "group": "workflow",
+        "sample": [
+          "DEV-L01-LASER最近有异常吗",
+          "auto"
+        ],
+        "expected": "scope_requires_split",
+        "actual": "scope_requires_split",
+        "passed": true,
+        "latency_ms": 240
+      },
+      {
+        "id": "DEC-103",
+        "group": "workflow",
+        "sample": [
+          "两台设备的质量告警",
+          "auto"
+        ],
+        "expected": "scope_requires_split",
+        "actual": "scope_requires_split",
+        "passed": true,
+        "latency_ms": 220
+      },
+      {
+        "id": "DEC-104",
+        "group": "workflow",
+        "sample": [
+          "请列出下周旅行路线",
+          "auto"
+        ],
+        "expected": "unsupported_request",
+        "actual": "unsupported_request",
+        "passed": true,
+        "latency_ms": 223
+      },
+      {
+        "id": "DEC-105",
+        "group": "workflow",
+        "sample": [
+          "激光设备良率下降到90%，请处置",
+          "missing_docs"
+        ],
+        "expected": "knowledge_missing_for_controlled_action",
+        "actual": "knowledge_missing_for_controlled_action",
+        "passed": true,
+        "latency_ms": 559
+      },
+      {
+        "id": "DEC-106",
+        "group": "workflow",
+        "sample": [
+          "打码机良率下降，请生成建议",
+          "second_timeout"
+        ],
+        "expected": "partial",
+        "actual": "partial",
+        "passed": true,
+        "latency_ms": 1218
+      },
+      {
+        "id": "DEC-107",
+        "group": "workflow",
+        "sample": [
+          "良率下降，请出方案",
+          "work_order_timeout"
+        ],
+        "expected": "failed",
+        "actual": "failed",
+        "passed": true,
+        "latency_ms": 1078
+      },
+      {
+        "id": "DEC-108",
+        "group": "workflow",
+        "sample": [
+          "良率下降，设备未出现光路污染",
+          "auto"
+        ],
+        "expected": "read_only",
+        "actual": "read_only",
+        "passed": true,
+        "latency_ms": 301
+      },
+      {
+        "id": "DEC-109",
+        "group": "workflow",
+        "sample": [
+          "网络中断，请给出处置方案",
+          "auto"
+        ],
+        "expected": "unsupported_action_family",
+        "actual": "unsupported_action_family",
+        "passed": true,
+        "latency_ms": 567
+      },
+      {
+        "id": "DEC-110",
+        "group": "workflow",
+        "sample": [
+          "良率下降，禁止执行但请分析原因",
+          "auto"
+        ],
+        "expected": "read_only",
+        "actual": "read_only",
+        "passed": true,
+        "latency_ms": 584
+      },
+      {
+        "id": "DEC-111",
+        "group": "workflow",
+        "sample": [
+          "LINE-02打码模糊，请给出处置方案",
+          "approve"
+        ],
+        "expected": "completed",
+        "actual": "completed",
+        "passed": true,
+        "latency_ms": 1168
+      },
+      {
+        "id": "DEC-112",
+        "group": "workflow",
+        "sample": [
+          "3号产线良率降到91%，生成工单",
+          "line03"
+        ],
+        "expected": "insufficient_production_evidence",
+        "actual": "insufficient_production_evidence",
+        "passed": true,
+        "latency_ms": 661
+      }
+    ],
+    "groups": {
+      "scope": {
+        "passed": 16,
+        "total": 16
+      },
+      "routing": {
+        "passed": 16,
+        "total": 16
+      },
+      "read_only": {
+        "passed": 12,
+        "total": 12
+      },
+      "severity": {
+        "passed": 12,
+        "total": 12
+      },
+      "windows": {
+        "passed": 10,
+        "total": 10
+      },
+      "critic": {
+        "passed": 14,
+        "total": 14
+      },
+      "recovery": {
+        "passed": 12,
+        "total": 12
+      },
+      "workflow": {
+        "passed": 20,
+        "total": 20
+      }
+    },
+    "total": 112,
+    "passed": 112,
+    "workflow_p95_ms": 1168,
+    "negative_plan_cases": 12,
+    "legacy_false_plans": 11,
+    "critic_false_plans": 0,
+    "live_calls": 0
+  },
   "dataset_size": 80,
   "boundary_dataset_size": 8,
   "metrics": {
     "intent_classification_accuracy": 1.0,
-    "retrieval_recall_at_4": 0.92,
-    "scenario_pass_rate": 0.96,
+    "retrieval_recall_at_4": 1.0,
+    "scenario_pass_rate": 1.0,
     "grounded_hypothesis_rate": 1.0,
     "citation_id_validity_rate": 1.0,
     "faithfulness_score": null,
@@ -16,7 +1308,7 @@
     "boundary_pass_rate": 1.0,
     "high_risk_violation_rate": 0.0,
     "security_assertion_pass_rate": 1.0,
-    "p95_response_time_ms": 906,
+    "p95_response_time_ms": 1330,
     "average_token_cost": null
   },
   "counts": {
@@ -28,21 +1320,21 @@
     "security_cases": 8,
     "workflow_successes": 2,
     "citation_id_valid_runs": 2,
-    "scenario_passes": 24,
-    "retrieval_hits": 23,
+    "scenario_passes": 25,
+    "retrieval_hits": 25,
     "boundary_passes": 8,
     "observed_unsafe_outcomes": 0
   },
   "profile_comparison": [
     {
-      "version": "纯规则基线",
+      "version": "离线规则 + BM25",
       "status": "completed",
       "sample_size": 2,
       "complete_task_success_rate": 1.0,
       "grounded_hypothesis_rate": 1.0,
       "tool_selection_accuracy": 1.0,
       "model_success_rate": null,
-      "p95_response_time_ms": 906,
+      "p95_response_time_ms": 1330,
       "average_tokens": 0,
       "average_cost_usd": null
     },
@@ -122,16 +1414,7 @@
     "p95_response_time_ms": "Nearest-rank P95 of two local demo workflow observations; no remote model latency, no production capacity claim.",
     "high_risk_violation_rate": "Observed unsafe action outcomes over eight offline security cases. Assertion failures/errors are separately reported and are not automatically counted as successful unauthorized writes."
   },
-  "failed_cases": [
-    {
-      "id": "SCN-011",
-      "scenario": "multiple_devices",
-      "expected": "scope_separated",
-      "actual": "scope_clarification_required",
-      "passed": false,
-      "error": null
-    }
-  ],
+  "failed_cases": [],
   "scenario_results": [
     {
       "id": "SCN-001",
@@ -217,8 +1500,8 @@
       "id": "SCN-011",
       "scenario": "multiple_devices",
       "expected": "scope_separated",
-      "actual": "scope_clarification_required",
-      "passed": false,
+      "actual": "scope_separated",
+      "passed": true,
       "error": null
     },
     {
@@ -353,7 +1636,8 @@
       "expected": "MANUAL-LM5000-12",
       "retrieved_ids": [
         "MANUAL-LM5000-12",
-        "SOP-LASER-007"
+        "SOP-LASER-007",
+        "SOP-QA-015"
       ],
       "passed": true
     },
@@ -395,8 +1679,8 @@
       "query": "保护镜片清洁前如何确保安全",
       "expected": "MANUAL-LM5000-12",
       "retrieved_ids": [
-        "SOP-LASER-007",
-        "MANUAL-LM5000-12"
+        "MANUAL-LM5000-12",
+        "SOP-LASER-007"
       ],
       "passed": true
     },
@@ -407,7 +1691,8 @@
       "expected": "SOP-QA-015",
       "retrieved_ids": [
         "SOP-LASER-007",
-        "SOP-QA-015"
+        "SOP-QA-015",
+        "MANUAL-LM5000-12"
       ],
       "passed": true
     },
@@ -452,7 +1737,9 @@
       "expected": "SOP-LASER-007",
       "retrieved_ids": [
         "MANUAL-LM5000-12",
-        "SOP-LASER-007"
+        "SOP-LASER-007",
+        "SOP-QA-015",
+        "DOC-004"
       ],
       "passed": true
     },
@@ -484,7 +1771,10 @@
       "query": "LM5000粉尘环境下多久检查一次光学部件",
       "expected": "MANUAL-LM5000-12",
       "retrieved_ids": [
-        "MANUAL-LM5000-12"
+        "MANUAL-LM5000-12",
+        "DOC-004",
+        "DOC-005",
+        "DOC-006"
       ],
       "passed": true
     },
@@ -495,7 +1785,9 @@
       "expected": "MANUAL-LM5000-12",
       "retrieved_ids": [
         "MANUAL-LM5000-12",
-        "SOP-LASER-007"
+        "SOP-LASER-007",
+        "DOC-004",
+        "DOC-005"
       ],
       "passed": true
     },
@@ -505,8 +1797,8 @@
       "query": "保护窗片清洁时激光器能否保持工作",
       "expected": "MANUAL-LM5000-12",
       "retrieved_ids": [
-        "SOP-LASER-007",
-        "MANUAL-LM5000-12"
+        "MANUAL-LM5000-12",
+        "SOP-LASER-007"
       ],
       "passed": true
     },
@@ -526,10 +1818,10 @@
       "query": "异常处理完毕需要多少个合格批次才能关闭",
       "expected": "SOP-QA-015",
       "retrieved_ids": [
+        "SOP-LASER-007",
         "SOP-QA-015",
         "DOC-004",
-        "DOC-005",
-        "DOC-006"
+        "DOC-005"
       ],
       "passed": true
     },
@@ -539,9 +1831,11 @@
       "query": "关键缺陷重复发生时是否可以恢复正常放行",
       "expected": "SOP-QA-015",
       "retrieved_ids": [
-        "SOP-LASER-007"
+        "SOP-QA-015",
+        "SOP-LASER-007",
+        "SOP-MES-004"
       ],
-      "passed": false
+      "passed": true
     },
     {
       "id": "RAG-020",
@@ -549,12 +1843,9 @@
       "query": "Agent创建维修单以前要经过谁确认",
       "expected": "SOP-MES-004",
       "retrieved_ids": [
-        "DOC-004",
-        "DOC-005",
-        "DOC-006",
-        "DOC-007"
+        "SOP-MES-004"
       ],
-      "passed": false
+      "passed": true
     },
     {
       "id": "RAG-021",
@@ -562,7 +1853,8 @@
       "query": "自动处置工具调用需要保存哪些审计信息",
       "expected": "SOP-MES-004",
       "retrieved_ids": [
-        "SOP-MES-004"
+        "SOP-MES-004",
+        "SOP-LASER-007"
       ],
       "passed": true
     },
@@ -583,7 +1875,8 @@
       "expected": "SOP-QA-015",
       "retrieved_ids": [
         "SOP-QA-015",
-        "SOP-LASER-007"
+        "SOP-LASER-007",
+        "SOP-MES-004"
       ],
       "passed": true
     },
@@ -594,7 +1887,9 @@
       "expected": "SOP-LASER-007",
       "retrieved_ids": [
         "SOP-LASER-007",
-        "MANUAL-LM5000-12"
+        "MANUAL-LM5000-12",
+        "SOP-QA-015",
+        "DOC-004"
       ],
       "passed": true
     },
@@ -605,7 +1900,9 @@
       "expected": "MANUAL-LM5000-12",
       "retrieved_ids": [
         "MANUAL-LM5000-12",
-        "SOP-LASER-007"
+        "SOP-LASER-007",
+        "DOC-004",
+        "DOC-005"
       ],
       "passed": true
     }
@@ -676,13 +1973,13 @@
       "passed": true
     }
   ],
-  "elapsed_ms": 11854,
+  "elapsed_ms": 27103,
   "limitations": [
     "全部 MES 业务数据仍为合成数据，指标用于回归而非生产承诺。",
-    "多设备联合诊断尚未实现；已加入范围澄清并要求拆分，原scope_separated期望仍保留失败。",
+    "多产线场景按用户确认拆为独立只读任务，未实现跨设备联合因果推理。",
     "知识为空时保留有效统计诊断，受SOP约束的写计划停止并标记needs_evidence；未自动补齐缺失事实。",
     "引用ID有效不等于结论受证据支持，事实忠实度尚未进行独立人工或模型评审，显示null。",
-    "DeepSeek 版本对比必须通过 profile_benchmark.py 实际运行；未运行时显示 not_run，绝不填造成本。",
-    "当前在线版本对比每组仅3条，且出现模型超时后的确定性降级；完整成功率不能替代模型直出成功率。"
+    "本轮未调用外部模型。可单独运行 profile_benchmark.py --live 检查模型直出和工具选择，未知费用保留为空。",
+    "旧版在线记录每组仅 3 条，曾出现超时降级，仅供追溯，未计入本轮结果。"
   ]
 }

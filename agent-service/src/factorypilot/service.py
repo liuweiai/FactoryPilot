@@ -16,6 +16,7 @@ from .config import Settings
 from .coordination import RedisCoordinator
 from .durable_tasks import ExecutionLease, RunBusy, RunLeaseLost
 from .graph import FactoryPilotGraph
+from .critic import policies_current
 from .mcp_client_tools import create_remote_tools
 from .milvus_knowledge import create_knowledge_tools
 from .models import ApprovalRequest, RunCreate
@@ -113,6 +114,7 @@ class AgentService:
         run_id, replayed = self.database.admit_run(
             run_id, request.query, request.line_id, actor_id, idempotency_key if idempotency_key is not None else uuid.uuid4().hex,
             self.settings.admission_max_active, self.settings.admission_max_active_per_user,
+            mode=request.mode, follow_up_to=request.follow_up_to,
         )
         if replayed:
             result = self.database.get_run(run_id) or {}
@@ -124,7 +126,7 @@ class AgentService:
             "接收异常请求",
             "completed",
             "已创建持久化诊断任务，等待工作流调度",
-            {"query": request.query, "line_id": request.line_id},
+            request.model_dump(exclude_none=True),
             fenced=False,
         )
         result = self.database.get_run(run_id) or {}
@@ -148,7 +150,10 @@ class AgentService:
             initial = {
                 "run_id": run_id,
                 "query": run["query"],
+                "requested_at": run["created_at"],
                 "line_id": run["line_id"],
+                "mode": run["state"].get("mode", "auto"),
+                "follow_up_to": run["state"].get("follow_up_to"),
                 "evidence": [],
             }
             snapshot = self.graph.get_state(self.config(run_id))
@@ -156,7 +161,9 @@ class AgentService:
                 self._invoke(run_id, None)
             elif not snapshot.values:
                 self._invoke(run_id, initial)
-            self._save_graph_state(run_id)
+            state = self._save_graph_state(run_id)
+            if state.get("report", {}).get("outcome") == "read_only":
+                self.database.update_run(run_id, status="completed", error=None)
         except RunLeaseLost:
             execution_error = RunLeaseLost()
             raise
@@ -187,7 +194,10 @@ class AgentService:
             or not FactoryPilotGraph._has_canonical_plan(run.get("state", {}))
         ):
             raise RuntimeError("该任务缺少当前版本的证据评估或完整动作参数，请补充资料后新建诊断并重新审批")
+        if request.approved and not policies_current(self.database):
+            raise RuntimeError("适用规范已变化，请拒绝旧计划并重新诊断")
         approval = {
+            **({"plan_hash": request.plan_hash} if request.plan_hash else {}),
             "approval_id": f"APR-{uuid.uuid4().hex[:10].upper()}",
             "approved": request.approved,
             "approver": request.approver,

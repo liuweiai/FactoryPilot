@@ -58,6 +58,13 @@ class WorkOrderIntegrationTest {
         assertThat(orders.history(id, 0, 100).items()).hasSize(7);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM mes_outbox",Integer.class)).isEqualTo(7);
     }
+    @Test void standardProfileDoesNotAcceptSyntheticBatches() throws Exception {
+        mvc.perform(post("/api/work-orders/WO-123/demo-inspections")
+                .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_SUPERVISOR")))
+                .contentType("application/json").content(DemoInspectionTest.SAMPLE))
+                .andExpect(status().isNotFound());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM mes_outbox",Integer.class)).isZero();
+    }
     @Test void replayReturnsOriginalSnapshotAndRejectsPayloadMismatch() {
         WorkOrder created=orders.create(REQUEST,null,BOSS,"same");
         orders.transition(created.id(),new Transition(0L,Action.CLAIM,"claim"),TECH,"claim");

@@ -69,6 +69,14 @@ class SecurityIntegrationTest {
     }
 
     @Test
+    void operatorCannotInjectDemoBatchThroughGateway() {
+        client.post().uri("/api/work-orders/WO-1/demo-inspections")
+                .header(HttpHeaders.COOKIE,login("operator","operator123"))
+                .contentType(MediaType.APPLICATION_JSON).bodyValue("{}").exchange()
+                .expectStatus().isForbidden();
+    }
+
+    @Test
     void staleCookieDoesNotBlockLoginOrLogout() {
         Map<String, String> body = new HashMap<>();
         body.put("username", "supervisor");

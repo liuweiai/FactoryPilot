@@ -73,6 +73,7 @@ public class SecurityConfig {
                 .pathMatchers("/api/auth/me").authenticated()
                 .pathMatchers(HttpMethod.POST, "/api/runs/*/approval").hasAnyRole("SUPERVISOR", "ADMIN")
                 .pathMatchers(HttpMethod.GET, "/api/audit-logs").hasAnyRole("SUPERVISOR", "ADMIN")
+                .pathMatchers(HttpMethod.POST, "/api/work-orders/*/demo-inspections").hasAnyRole("SUPERVISOR", "ADMIN")
                 .pathMatchers(HttpMethod.POST, "/api/work-orders").hasAnyRole("SUPERVISOR", "ADMIN")
                 .pathMatchers("/api/outbox/**", "/api/outbox").hasAnyRole("SUPERVISOR", "ADMIN")
                 .pathMatchers("/api/**").authenticated()

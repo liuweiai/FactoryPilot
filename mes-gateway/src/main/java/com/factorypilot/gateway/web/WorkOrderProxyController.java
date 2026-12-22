@@ -69,6 +69,12 @@ public class WorkOrderProxyController {
         return forward(core.post().uri("/api/work-orders/{id}/transitions", id), principal, key, body);
     }
 
+    @PostMapping("/api/work-orders/{id:[A-Za-z0-9-]{1,64}}/demo-inspections")
+    public Mono<ResponseEntity<String>> inspectDemoBatch(@PathVariable String id,
+            @RequestBody String body, JwtAuthenticationToken principal) {
+        return forward(core.post().uri("/api/work-orders/{id}/demo-inspections", id), principal, null, body);
+    }
+
     @GetMapping("/api/outbox")
     public Mono<ResponseEntity<String>> outbox(@RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size, JwtAuthenticationToken principal) {

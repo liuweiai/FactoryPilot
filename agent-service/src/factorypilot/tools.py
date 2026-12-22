@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 from .database import Database
+from .retrieval import BM25Index, source
 from .java_work_orders import JavaWorkOrderClient
 
 
@@ -102,11 +103,28 @@ class MesReadTools:
         )
 
     def get_maintenance_history(
-        self, run_id: str, device_id: str, limit: int = 10
+        self, run_id: str, device_id: str, limit: int = 10, month: str | None = None,
     ) -> list[dict[str, Any]]:
         self._validate_device(device_id)
         if not 1 <= limit <= 20:
             raise ToolValidationError("limit 必须在 1..20")
+        if month is not None:
+            if not isinstance(month, str) or not re.fullmatch(r"20[0-9]{2}-(?:0[1-9]|1[0-2])", month):
+                raise ToolValidationError("month 必须为 2000 至 2099 年间有效的 YYYY-MM 月份")
+            # completed_at is stored as ISO-8601 UTC text in both database backends.
+            start = datetime.strptime(month, "%Y-%m").date()
+            end = (start + timedelta(days=32)).replace(day=1)
+            return self._read_with_audit(
+                run_id, "get_maintenance_history", {"device_id": device_id, "limit": limit, "month": month},
+                lambda: self.database.fetch_all(
+                    """
+                    SELECT id,category,description,resolution,completed_at,COUNT(*) OVER () AS matched_count
+                    FROM maintenance_records WHERE device_id=? AND completed_at>=? AND completed_at<?
+                    ORDER BY completed_at DESC,id DESC LIMIT ?
+                    """,
+                    (device_id, start.isoformat(), end.isoformat(), limit),
+                ),
+            )
         return self._read_with_audit(
             run_id,
             "get_maintenance_history",
@@ -115,7 +133,7 @@ class MesReadTools:
                 """
                 SELECT id,category,description,resolution,completed_at
                 FROM maintenance_records WHERE device_id=?
-                ORDER BY completed_at DESC LIMIT ?
+                ORDER BY completed_at DESC,id DESC LIMIT ?
                 """,
                 (device_id, limit),
             ),
@@ -149,7 +167,7 @@ class MesReadTools:
 
 
 class KnowledgeTools:
-    """MVP lexical/hybrid retrieval facade with paragraph-level source metadata."""
+    """Lexical retrieval over a fresh small-corpus SQL snapshot."""
 
     def __init__(self, database: Database, min_matches: int = 1):
         self.database = database
@@ -160,27 +178,12 @@ class KnowledgeTools:
             raise ToolValidationError("top_k 必须在 1..8")
         started = time.perf_counter()
         docs = self.database.fetch_all("SELECT * FROM knowledge_docs")
-        keywords = self._keywords(query)
-        scored: list[tuple[float, dict[str, Any]]] = []
-        for doc in docs:
-            haystack = f"{doc['title']} {doc['section']} {doc['content']} {doc['tags']}".lower()
-            matched = sum(1 for keyword in keywords if keyword in haystack)
-            score = min(0.99, 0.35 + matched * 0.09)
-            if matched >= self.min_matches:
-                scored.append((score, doc))
-        scored.sort(key=lambda item: item[0], reverse=True)
-        result = [
-            {
-                "id": doc["id"],
-                "title": doc["title"],
-                "section": doc["section"],
-                "content": doc["content"],
-                "version": doc["version"],
-                "score": round(score, 3),
-                "retrieval": {"backend": "lexical", "semantic": False},
-            }
-            for score, doc in scored[:top_k]
-        ]
+        by_id = {doc["id"]: doc for doc in docs}
+        scores = BM25Index(docs).score(query, self.min_matches)
+        maximum = max(scores.values(), default=1)
+        result = [source(by_id[key], scores[key] / maximum, {
+            "backend": "lexical", "method": "bm25", "semantic": False, "bm25": round(scores[key], 5),
+        }) for key in sorted(scores, key=lambda key: (-scores[key], key))[:top_k]]
         self.database.audit(
             run_id,
             "RCAAgent",

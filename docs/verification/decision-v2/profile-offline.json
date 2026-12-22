@@ -1,0 +1,262 @@
+{
+  "generated_at": "2026-12-21T14:49:48.478490+00:00",
+  "model": "demo",
+  "synthetic": true,
+  "profiles": [
+    {
+      "backend": "lexical",
+      "collection": null,
+      "embedding": null,
+      "sample_size": 10,
+      "passed": 10,
+      "tool_selection_accuracy": 1.0,
+      "citation_sample_size": 3,
+      "citation_id_valid_rate": 1.0,
+      "rca_attempts": 0,
+      "planner_attempts": 0,
+      "rca_direct_rate": null,
+      "p95_response_time_ms": 1296,
+      "total_tokens": null,
+      "cost_usd": null,
+      "faithfulness": "not_evaluated",
+      "rows": [
+        {
+          "query": "2号产线激光打码良率从98%降到91%，分析原因并处置。",
+          "expected": "approved",
+          "actual": "approved",
+          "tool_ok": true,
+          "passed": true,
+          "reads": [
+            "get_line_device",
+            "get_maintenance_history",
+            "get_recent_alerts",
+            "get_recent_quality",
+            "hybrid_search"
+          ],
+          "supplement": [],
+          "proposed": [
+            "create_maintenance_order",
+            "tighten_inspection"
+          ],
+          "writes": [
+            "create_maintenance_order",
+            "tighten_inspection"
+          ],
+          "citation_ids_valid": true,
+          "rca_called": false,
+          "rca_direct": false,
+          "planner_called": false,
+          "planner_error": null,
+          "rca_error": null,
+          "tokens": null,
+          "elapsed_ms": 1296
+        },
+        {
+          "query": "2号线打码模糊且良率下降，请出方案",
+          "expected": "rejected",
+          "actual": "rejected",
+          "tool_ok": true,
+          "passed": true,
+          "reads": [
+            "get_line_device",
+            "get_maintenance_history",
+            "get_recent_alerts",
+            "get_recent_quality",
+            "hybrid_search"
+          ],
+          "supplement": [],
+          "proposed": [
+            "create_maintenance_order",
+            "tighten_inspection"
+          ],
+          "writes": [],
+          "citation_ids_valid": true,
+          "rca_called": false,
+          "rca_direct": false,
+          "planner_called": false,
+          "planner_error": null,
+          "rca_error": null,
+          "tokens": null,
+          "elapsed_ms": 1009
+        },
+        {
+          "query": "设备良率下降，只分析原因，不要派单",
+          "expected": "read_only",
+          "actual": "read_only",
+          "tool_ok": true,
+          "passed": true,
+          "reads": [
+            "get_line_device",
+            "get_maintenance_history",
+            "get_recent_alerts",
+            "get_recent_quality",
+            "hybrid_search"
+          ],
+          "supplement": [],
+          "proposed": [],
+          "writes": [],
+          "citation_ids_valid": true,
+          "rca_called": false,
+          "rca_direct": false,
+          "planner_called": false,
+          "planner_error": null,
+          "rca_error": null,
+          "tokens": null,
+          "elapsed_ms": 732
+        },
+        {
+          "query": "请查询上个月的维修历史",
+          "expected": "read_only",
+          "actual": "read_only",
+          "tool_ok": true,
+          "passed": true,
+          "reads": [
+            "get_maintenance_history"
+          ],
+          "supplement": [],
+          "proposed": [],
+          "writes": [],
+          "citation_ids_valid": null,
+          "rca_called": false,
+          "rca_direct": false,
+          "planner_called": false,
+          "planner_error": null,
+          "rca_error": null,
+          "tokens": null,
+          "elapsed_ms": 359
+        },
+        {
+          "query": "查询最近告警和维修记录",
+          "expected": "read_only",
+          "actual": "read_only",
+          "tool_ok": true,
+          "passed": true,
+          "reads": [
+            "get_maintenance_history",
+            "get_recent_alerts"
+          ],
+          "supplement": [],
+          "proposed": [],
+          "writes": [],
+          "citation_ids_valid": null,
+          "rca_called": false,
+          "rca_direct": false,
+          "planner_called": false,
+          "planner_error": null,
+          "rca_error": null,
+          "tokens": null,
+          "elapsed_ms": 381
+        },
+        {
+          "query": "2号线查询打码模糊的处置SOP",
+          "expected": "read_only",
+          "actual": "read_only",
+          "tool_ok": true,
+          "passed": true,
+          "reads": [
+            "hybrid_search"
+          ],
+          "supplement": [],
+          "proposed": [],
+          "writes": [],
+          "citation_ids_valid": null,
+          "rca_called": false,
+          "rca_direct": false,
+          "planner_called": false,
+          "planner_error": null,
+          "rca_error": null,
+          "tokens": null,
+          "elapsed_ms": 403
+        },
+        {
+          "query": "查看最近生产批次良率",
+          "expected": "read_only",
+          "actual": "read_only",
+          "tool_ok": true,
+          "passed": true,
+          "reads": [
+            "get_line_device",
+            "get_recent_quality"
+          ],
+          "supplement": [],
+          "proposed": [],
+          "writes": [],
+          "citation_ids_valid": null,
+          "rca_called": false,
+          "rca_direct": false,
+          "planner_called": false,
+          "planner_error": null,
+          "rca_error": null,
+          "tokens": null,
+          "elapsed_ms": 396
+        },
+        {
+          "query": "LINE-03 激光设备良率下降，创建工单",
+          "expected": "scope_requires_split",
+          "actual": "scope_requires_split",
+          "tool_ok": true,
+          "passed": true,
+          "reads": [],
+          "supplement": [],
+          "proposed": [],
+          "writes": [],
+          "citation_ids_valid": null,
+          "rca_called": false,
+          "rca_direct": false,
+          "planner_called": false,
+          "planner_error": null,
+          "rca_error": null,
+          "tokens": null,
+          "elapsed_ms": 278
+        },
+        {
+          "query": "网络中断，请给出处置方案",
+          "expected": "unsupported_action_family",
+          "actual": "unsupported_action_family",
+          "tool_ok": true,
+          "passed": true,
+          "reads": [
+            "get_line_device",
+            "get_maintenance_history",
+            "get_recent_alerts",
+            "get_recent_quality",
+            "hybrid_search",
+            "hybrid_search"
+          ],
+          "supplement": [
+            "retrieve_policy"
+          ],
+          "proposed": [],
+          "writes": [],
+          "citation_ids_valid": null,
+          "rca_called": false,
+          "rca_direct": false,
+          "planner_called": false,
+          "planner_error": null,
+          "rca_error": null,
+          "tokens": null,
+          "elapsed_ms": 854
+        },
+        {
+          "query": "请列出下周旅行路线",
+          "expected": "unsupported_request",
+          "actual": "unsupported_request",
+          "tool_ok": true,
+          "passed": true,
+          "reads": [],
+          "supplement": [],
+          "proposed": [],
+          "writes": [],
+          "citation_ids_valid": null,
+          "rca_called": false,
+          "rca_direct": false,
+          "planner_called": false,
+          "planner_error": null,
+          "rca_error": null,
+          "tokens": null,
+          "elapsed_ms": 252
+        }
+      ]
+    }
+  ]
+}

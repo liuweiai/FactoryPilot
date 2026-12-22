@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Button, Card, Descriptions, Drawer, Empty, Form, Input, message, Modal, Pagination, Select, Space, Spin, Table, Tag, Timeline, Typography } from 'antd'
-import { CheckCircleOutlined, FileTextOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons'
+import { Alert, Button, Card, Descriptions, Drawer, Empty, Form, Grid, Input, message, Modal, Pagination, Select, Space, Spin, Table, Tag, Timeline, Typography } from 'antd'
+import { CheckCircleOutlined, FileTextOutlined, PlusOutlined, ReloadOutlined, RightOutlined } from '@ant-design/icons'
+import { CompactRecords } from './RecordTools'
 import { api, ApiError } from './api'
 import type { AuthUser, WorkOrder, WorkOrderAction, WorkOrderCreate, WorkOrderHistoryPage, WorkOrderPage, WorkOrderStatus, WorkOrderSummary } from './types'
 import { allowedWorkOrderActions, WorkOrderCommandJournal } from './workOrderCommands'
@@ -34,7 +35,13 @@ function browserJournal() {
   try { return new WorkOrderCommandJournal(window.sessionStorage) } catch { return new WorkOrderCommandJournal() }
 }
 
-export function WorkOrderCenter({ user, onOpenRun }: { user: AuthUser | null; onOpenRun: (id: string) => Promise<void> }) {
+export function WorkOrderCenter({ user, onOpenRun, initialId, onInitialOpen }: {
+  user: AuthUser | null
+  onOpenRun: (id: string) => Promise<void>
+  initialId?: string
+  onInitialOpen: () => void
+}) {
+  const compact = Grid.useBreakpoint().md === false
   const [page, setPage] = useState(0)
   const [size, setSize] = useState(20)
   const [status, setStatus] = useState<WorkOrderStatus | undefined>()
@@ -123,7 +130,7 @@ export function WorkOrderCenter({ user, onOpenRun }: { user: AuthUser | null; on
     }
   }
 
-  const openDetail = (order: WorkOrderSummary) => {
+  const openDetail = (order: Pick<WorkOrderSummary, 'id'>) => {
     setSelected(null)
     setHistory({ items: [], total: 0, page: 0, size: 20 })
     setConflictNotice('')
@@ -131,6 +138,12 @@ export function WorkOrderCenter({ user, onOpenRun }: { user: AuthUser | null; on
     void loadDetail(order.id)
     void loadHistory(order.id)
   }
+
+  useEffect(() => {
+    if (!user || !initialId) return
+    openDetail({ id: initialId })
+    onInitialOpen()
+  }, [initialId, user, onInitialOpen])
 
   const submitCreate = async () => {
     if (submitting.current || !user) return
@@ -211,6 +224,7 @@ export function WorkOrderCenter({ user, onOpenRun }: { user: AuthUser | null; on
     }
   }
 
+  const emptyMessage = status ? '该状态下暂无工单' : '暂无维修工单，主管可新建工单，也可从异常诊断生成'
   const actions = selected ? allowedWorkOrderActions(selected, user) : []
 
   return <section className="page-view workorder-view">
@@ -238,8 +252,24 @@ export function WorkOrderCenter({ user, onOpenRun }: { user: AuthUser | null; on
       title="工单列表"
       extra={<Select<WorkOrderStatus | undefined> aria-label="按工单状态筛选" className="workorder-filter" value={status} placeholder="全部状态" allowClear style={{ width: 140 }}
         onChange={value => { setStatus(value); setPage(0) }} options={Object.entries(STATUS).map(([value, item]) => ({ value, label: item.label }))} />}>
-      <Table<WorkOrderSummary> className="operations-table" rowKey="id" loading={loading} dataSource={data.items} scroll={{ x: 1060 }}
-        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={status ? '该状态下暂无工单' : '暂无维修工单，主管可新建工单，也可从异常诊断生成'} /> }}
+      {compact ? <CompactRecords label="工单列表" page={page + 1} size={size} count={data.total}
+        onPage={next => setPage(next - 1)} empty={emptyMessage} loading={loading}>
+        {data.items.map(order => <li key={order.id}>
+          <button type="button" onClick={() => openDetail(order)} className="record-link">
+            <span className="record-meta">
+              <Tag color={STATUS[order.status]?.color}>{STATUS[order.status]?.label ?? order.status}</Tag>
+              <Tag color={order.priority === 'P1' ? 'red' : 'blue'}>{order.priority}</Tag>
+              {order.assignee || '待领取'}
+            </span>
+            <strong>{order.title}</strong>
+            <span className="record-meta">{order.lineId} · {order.deviceId}</span>
+            <span className="record-meta">{time(order.updatedAt)} 更新</span>
+            <span className="record-meta">{order.id}</span>
+            <RightOutlined />
+          </button>
+        </li>)}
+      </CompactRecords> : <Table<WorkOrderSummary> className="operations-table" rowKey="id" loading={loading} dataSource={data.items} scroll={{ x: 1060 }}
+        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyMessage} /> }}
         pagination={{ current: page + 1, pageSize: size, total: data.total, showSizeChanger: true, pageSizeOptions: ['10', '20', '50'], showTotal: total => `共 ${total} 条`, onChange: (current, nextSize) => { setPage(nextSize !== size ? 0 : current - 1); setSize(nextSize) } }}
         columns={[
           { title: '工单', dataIndex: 'title', width: 310, render: (value: string, order) => <div className="table-primary"><strong>{value}</strong><span>{order.id}</span></div> },
@@ -249,7 +279,7 @@ export function WorkOrderCenter({ user, onOpenRun }: { user: AuthUser | null; on
           { title: '处理人', dataIndex: 'assignee', width: 110, render: value => value || '待领取' },
           { title: '更新时间', dataIndex: 'updatedAt', width: 170, render: time },
           { title: '操作', width: 90, fixed: 'right', render: (_, order) => <Button type="link" size="small" onClick={() => openDetail(order)}>查看详情</Button> },
-        ]} />
+        ]} />}
     </Card>
 
     <Drawer className="workorder-drawer" title="工单详情" width="min(760px, 100vw)" visible={detailOpen} onClose={() => { if (!transitioning && !transitionUncertain) { setDetailOpen(false); selectedId.current = null } }}>

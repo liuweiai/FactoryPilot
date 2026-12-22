@@ -3,10 +3,16 @@ param(
     [string]$Python = '',
     [switch]$SkipBuild,
     [switch]$Live,
+    [switch]$FreshDemo,
+    [switch]$CheckUI,
     [switch]$Check
 )
 
 $ErrorActionPreference = 'Stop'
+if ($CheckUI) {
+    if ($Live) { throw 'UI checks use the offline synthetic demo only.' }
+    $Check = $FreshDemo = $true
+}
 $projectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $processes = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
 $logDirectory = Join-Path $projectRoot '.test-tmp/local-stack'
@@ -47,6 +53,13 @@ if ([int]((& $nodeExecutable -v).TrimStart('v').Split('.')[0]) -lt 20 -and (Test
 if ([int]((& $nodeExecutable -v).TrimStart('v').Split('.')[0]) -lt 20) { throw 'Node.js 20+ is required.' }
 $env:PATH = (Split-Path $nodeExecutable) + ';' + $env:PATH
 
+if ($CheckUI) {
+    if ([int]((& $nodeExecutable -v).TrimStart('v').Split('.')[0]) -lt 22) { throw 'Use Node 22+ for UI checks.' }
+    $inUse = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() |
+        Where-Object { $_.Port -in @(8000, 8080, 8082, 5173) }
+    if ($inUse) { throw 'UI checks require free ports 8000, 8080, 8082 and 5173 for isolated services.' }
+}
+
 # Use local synthetic-data backends, preserving .env and existing MySQL services.
 $env:APP_ENV = 'development'
 $env:DATA_BACKEND = 'sqlite'
@@ -67,12 +80,22 @@ $env:WORK_ORDER_BACKEND = 'java'
 $env:MES_CORE_URL = 'http://localhost:8082'
 $env:AGENT_SERVICE_URL = 'http://localhost:8000'
 $env:CORE_DATABASE_URL = 'jdbc:h2:file:' + ($projectRoot.Replace('\','/')) + '/data/mes-core;MODE=MySQL;DB_CLOSE_ON_EXIT=FALSE;WRITE_DELAY=0'
+if ($FreshDemo) {
+    $demoDirectory = Join-Path $projectRoot ('.test-tmp/demo-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $demoDirectory | Out-Null
+    $env:DATABASE_PATH = Join-Path $demoDirectory 'agent.db'
+    $env:CHECKPOINT_PATH = Join-Path $demoDirectory 'checkpoints.db'
+    $env:CORE_DATABASE_URL = 'jdbc:h2:file:' + ($demoDirectory.Replace('\','/')) + '/mes-core;MODE=MySQL;DB_CLOSE_ON_EXIT=FALSE;WRITE_DELAY=0'
+    Write-Host "Fresh isolated demo data: $demoDirectory"
+}
 $env:CORE_DATABASE_USER = 'sa'
 $env:CORE_DATABASE_PASSWORD = ''
 $env:TASK_DISPATCH_POLL_SECONDS = '0.5'
 $env:TASK_RECOVERY_SECONDS = '10'
 $env:PYTHONPATH = Join-Path $projectRoot 'agent-service/src'
 $env:AGENT_MODE = if ($Live) { 'llm' } else { 'demo' }
+$env:CORE_DEMO_INSPECTIONS = if ($FreshDemo -and -not $Live) { 'true' } else { 'false' }
+$env:VITE_DEMO_INSPECTIONS = $env:CORE_DEMO_INSPECTIONS
 if (-not $Live) { $env:LANGSMITH_TRACING = 'false'; $env:LANGCHAIN_TRACING_V2 = 'false' }
 
 function Start-LocalService([string]$Name, [string]$Executable, [string[]]$Arguments, [string]$Directory) {
@@ -102,7 +125,7 @@ try {
     Start-LocalService 'agent' $Python @('-m','uvicorn','factorypilot.main:app','--host','127.0.0.1','--port','8000') $projectRoot
     Start-LocalService 'gateway' $javaExecutable @('-jar', ('"' + (Join-Path $projectRoot 'mes-gateway/target/mes-gateway-0.1.0.jar') + '"'), '--server.port=8080') $projectRoot
     Start-LocalService 'frontend' $nodeExecutable @('node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','5173','--strictPort') (Join-Path $projectRoot 'frontend')
-    Write-Host 'Local stack: http://localhost:5173/?view=work-orders'
+    Write-Host 'Local stack: http://localhost:5173/?view=console'
     Write-Host 'Demo login: supervisor / supervisor123; operator / operator123'
     Write-Host "Logs: $logDirectory"
     Write-Host 'Press Ctrl+C in this terminal to stop the processes started by this script.'
@@ -121,6 +144,10 @@ try {
             } catch { $lastReadyError = "${uri}: $($_.Exception.Message)"; if ($attempt % 10 -eq 0) { Write-Host "Waiting: $lastReadyError" }; Start-Sleep -Seconds 1 }
         }
         if (-not $ready) { throw "Local stack readiness timed out. $lastReadyError" }
+        if ($CheckUI) {
+            & $nodeExecutable (Join-Path $projectRoot 'scripts/verify_console.mjs') $demoDirectory
+            if ($LASTEXITCODE -ne 0) { throw 'Browser workflow failed.' }
+        }
         Write-Host 'PASS: all four local services are ready; stopping startup-check processes.'
         return
     }

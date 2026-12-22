@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import json
-import operator
-import re
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
+from .critic import assess, policies_current
+from .durable_tasks import RunLeaseLost
+from .execution_authorization import plan_fingerprint
+from .intent import COLLECTORS, check_scope, normalize, plan_reads
+from .planner import choose_reads
 from .analysis_engine import RcaEngine, validated_hypotheses
 from .a2a.client import DisabledVendorExpertClient, VendorExpertClient
 from .database import Database
@@ -18,9 +22,23 @@ from .tools import KnowledgeTools, MesReadTools, SafeActionTools
 from .triage import classify_anomaly
 
 
+def merge_evidence(existing, incoming):
+    """A second retrieval must not create duplicate or ambiguous citation IDs."""
+    merged = {item["id"]: item for item in existing}
+    merged.update({item["id"]: item for item in incoming})
+    return list(merged.values())
+
+
 class AgentState(TypedDict, total=False):
+    plan_hash: str
+    mode: str
+    follow_up_to: str | None
+    read_plan: dict[str, Any]
+    replan: dict[str, Any]
+    execution_failure: dict[str, Any]
     run_id: str
     query: str
+    requested_at: str
     line_id: str
     device_id: str
     anomaly_type: str
@@ -34,7 +52,7 @@ class AgentState(TypedDict, total=False):
     production_analysis: dict[str, Any]
     graph_context: list[dict[str, Any]]
     vendor_expert: dict[str, Any]
-    evidence: Annotated[list[dict[str, Any]], operator.add]
+    evidence: Annotated[list[dict[str, Any]], merge_evidence]
     hypotheses: list[dict[str, Any]]
     action_plan: list[dict[str, Any]]
     approval: dict[str, Any]
@@ -66,6 +84,11 @@ class FactoryPilotGraph:
     def build(self, checkpointer: Any):
         builder = StateGraph(AgentState)
         builder.add_node("triage", self.triage)
+        builder.add_node("after_collect", self.after_collect)
+        builder.add_node("replan", self.replan)
+        builder.add_node("supplement", self.supplement)
+        builder.add_node("read_report", self.read_report)
+        builder.add_node("inspection", self.execute_inspection)
         builder.add_node("mes_data", self.collect_mes_data)
         builder.add_node("alarm_data", self.collect_alarm_data)
         builder.add_node("maintenance_data", self.collect_maintenance_data)
@@ -84,20 +107,30 @@ class FactoryPilotGraph:
         builder.add_node("needs_evidence", self.request_more_evidence)
 
         builder.add_edge(START, "triage")
-        collectors = ("mes_data", "alarm_data", "maintenance_data", "knowledge_data")
         builder.add_conditional_edges(
-            "triage",
-            lambda state: ["needs_evidence"] if state.get("evidence_assessment", {}).get("status") == "scope_requires_split" else list(collectors),
-            {node: node for node in (*collectors, "needs_evidence")},
+            "triage", lambda state: state["read_plan"]["collectors"] or ["needs_evidence"],
+            {node: node for node in (*COLLECTORS, "needs_evidence")},
         )
-        builder.add_edge(
-            ["mes_data", "alarm_data", "maintenance_data", "knowledge_data"],
-            "statistical_analysis",
+        # LangGraph coalesces edges in the same superstep. No wait on skipped sources.
+        for collector in COLLECTORS:
+            builder.add_edge(collector, "after_collect")
+        builder.add_conditional_edges(
+            "after_collect", lambda state: "read_report" if state["read_plan"]["intent"] == "lookup"
+            else "statistical_analysis",
         )
-        builder.add_edge("statistical_analysis", "graph_knowledge")
-        builder.add_edge("statistical_analysis", "vendor_expert")
+        builder.add_edge("statistical_analysis", "replan")
+        builder.add_conditional_edges(
+            "replan", lambda state: ["supplement"] if state["replan"]["selected"] else ["graph_knowledge", "vendor_expert"],
+        )
+        builder.add_edge("supplement", "graph_knowledge")
+        builder.add_edge("supplement", "vendor_expert")
         builder.add_edge(["graph_knowledge", "vendor_expert"], "rca")
-        builder.add_conditional_edges("rca", lambda state: "plan" if state["evidence_assessment"]["status"] == "ready" else "needs_evidence")
+        builder.add_conditional_edges(
+            "rca", lambda state: {"ready": "plan", "read_only": "read_report"}.get(
+                state["evidence_assessment"]["status"], "needs_evidence"
+            ),
+        )
+        builder.add_edge("read_report", END)
         builder.add_edge("plan", "approval")
         builder.add_conditional_edges(
             "verify",
@@ -128,31 +161,115 @@ class FactoryPilotGraph:
         query = state["query"]
         anomaly_type, severity = classify_anomaly(query)
         device_id = f"DEV-L{state['line_id'][-2:]}-LASER"
-        result = {"anomaly_type": anomaly_type, "severity": severity, "device_id": device_id}
-        # Only explicit line/device references count; yield percentages must not
-        # become line numbers. Extract LINE-XX independently from Chinese forms.
-        lines = {f"LINE-{int(number):02d}" for number in re.findall(r"LINE[- ]?(\d{1,2})\b", query, flags=re.I)} | {
-            f"LINE-{int(number):02d}" for number in re.findall(r"(\d{1,2})号(?:产)?线", query)
-        }
-        devices = set(re.findall(r"DEV-L\d{2}-[A-Z0-9-]+", query.upper()))
-        multiple = len(lines) > 1 or len(devices) > 1 or bool(re.search(r"多设备|多产线|多台设备|两台|两条产线|多个设备|多条产线", query))
-        mismatch = bool(lines and lines != {state["line_id"]}) or bool(devices and devices != {device_id})
-        if multiple or mismatch:
-            result["evidence_assessment"] = {
-                "status": "scope_requires_split", "reasons": ["multiple_or_mismatched_scope"],
-                "requested_line": state["line_id"], "detected_lines": sorted(lines), "detected_devices": sorted(devices),
-                "next_steps": ["请按单产线、单设备拆成独立任务，并确认表单产线与问题中的范围一致。"],
-            }
+        assessment = check_scope(query, state["line_id"], device_id)
+        reads = plan_reads(query, state.get("mode", "auto"))
+        if "maintenance_data" in reads["collectors"]:
+            text = normalize(query)
+            previous = "上个月" in text or "上月" in text
+            current = "本月" in text or "这个月" in text or "当月" in text
+            if previous and current:
+                reads = {"intent": "clarify", "collectors": [], "allow_plan": False,
+                         "reason": "请指定一个维修记录查询月份，分开查询上月和本月。"}
+            elif previous or current:
+                # Freeze the UTC month at submission, even if execution resumes in a later month.
+                anchor = datetime.fromisoformat(state.get("requested_at") or utc_now()).astimezone(timezone.utc)
+                month = anchor.replace(day=1) - timedelta(days=1) if previous else anchor
+                reads["maintenance_month"] = month.strftime("%Y-%m")
+        if assessment:
+            reads = {"intent": "clarify", "collectors": [], "allow_plan": False, "reason": "请核实产线与设备范围"}
+        elif reads["intent"] == "clarify":
+            assessment = {"status": "needs_evidence", "reasons": ["unsupported_request"],
+                          "next_steps": [reads["reason"]]}
+        result = {"anomaly_type": anomaly_type, "severity": severity, "device_id": device_id, "read_plan": reads}
+        if assessment:
+            result["evidence_assessment"] = assessment
         self.database.update_run(state["run_id"], status="running", severity=severity)
         self._event(
             state,
             "triage",
             "异常分诊",
             "completed",
-            f"识别为良率异常，等级 {severity}，范围 {state['line_id']} / {device_id}",
+            f"{reads['reason']} · {state['line_id']} / {device_id}",
             result,
         )
         return result
+
+    def after_collect(self, state: AgentState):
+        count = len(state.get("evidence", []))
+        self._event(state, "after_collect", "取证汇总", "completed",
+                    f"本次选择 {len(state['read_plan']['collectors'])} 个数据源，获得 {count} 条证据。", state["read_plan"])
+        return {}
+
+    def replan(self, state: AgentState):
+        decision = choose_reads(state, self.rca_engine)
+        self._event(state, "replan", "补充取证决策", "completed" if decision["selected"] else "skipped",
+                    f"选择 {len(decision['selected'])} 个补查工具，最多一轮。" if decision["allowed"] else "无需补充调用。",
+                    decision)
+        return {"replan": decision}
+
+    def supplement(self, state: AgentState):
+        extra, sources = {}, []
+        chosen = state["replan"]["selected"]
+        if "retrieve_policy" in chosen:
+            found = self.knowledge.search(state["run_id"], "LM-5000 光学镜片 能量衰减 打码模糊 停机隔离 良率 加严抽检 放行", 8)
+            docs = {doc["id"]: doc for doc in state.get("documents", [])}
+            docs.update({doc["id"]: doc for doc in found})
+            extra["documents"] = list(docs.values())
+            sources.extend(self._doc_evidence(found))
+        if "expand_alarms" in chosen:
+            alarms = self.mes.get_recent_alerts(state["run_id"], state["device_id"], 168, 50)
+            extra["alarms"] = alarms
+            sources.extend(self._alarm_evidence(alarms))
+            stats = self.analyze_production_data({**state, "alarms": alarms}, "updated_statistics")
+            extra["production_analysis"] = stats["production_analysis"]
+            sources.extend(stats["evidence"])
+        self._event(state, "supplement", "完成补查", "completed",
+                    "已合并同编号证据，后续仅复核，不再循环调用。", {"tools": chosen})
+        return {**extra, "evidence": sources}
+
+    def read_report(self, state: AgentState):
+        sources = state.get("evidence", [])
+        plan = state["read_plan"]
+        assessment = state.get("evidence_assessment", {"status": "read_only", "reasons": [], "next_steps": []})
+        if plan["intent"] == "lookup":
+            scope = []
+            if "maintenance_data" in plan["collectors"]:
+                records = state["maintenance"]
+                if month := plan.get("maintenance_month"):
+                    total = int(records[0]["matched_count"]) if records else 0
+                    suffix = f"，展示最近 {len(records)} 条" if total > len(records) else ""
+                    scope.append(f"{month}（UTC）维修记录共 {total} 条{suffix}")
+                else:
+                    scope.append(f"最近维修记录 {len(records)} 条（最多 10 条）")
+            if "alarm_data" in plan["collectors"]:
+                scope.append(f"近 24 小时告警 {len(state['alarms'])} 条")
+            if "knowledge_data" in plan["collectors"]:
+                scope.append(f"知识片段 {len(state['documents'])} 条")
+            if "mes_data" in plan["collectors"]:
+                scope.append(f"质量批次 {len(state['quality'])} 个")
+            summary = "，".join(scope) + "。"
+            if sources:
+                summary += f"首条匹配为{sources[0]['title']}，{sources[0]['excerpt'][:150]}"
+            else:
+                summary += "当前查询窗口未返回记录，请核对范围或时间。"
+        elif state.get("hypotheses"):
+            summary = "首要假设为" + state["hypotheses"][0]["cause"] + "，需结合引用复核。"
+        elif assessment.get("model", {}).get("abstention_reason") == "unsupported_action_family":
+            summary = "当前数据源缺少通信链路记录，无法判断网络故障原因。"
+        else:
+            summary = "当前批次未形成可比较的连续异常窗口，无法确认本次良率下降。"
+
+        report = {
+            "report_id": f"IR-{state['run_id'][:8].upper()}", "generated_at": utc_now(),
+            "incident": state["query"], "scope": {"line_id": state["line_id"], "device_id": state["device_id"]},
+            "outcome": "read_only", "evidence_count": len(sources), "evidence_assessment": assessment,
+            "hypotheses": state.get("hypotheses", []), "actions": [], "conclusion": summary + " 本次只读，未生成处置计划。",
+            "data_notice": "本报告使用模拟 MES 数据。",
+        }
+        self.database.update_run(state["run_id"], report_json=json.dumps(report, ensure_ascii=False))
+        self._event(state, "report", "只读查询结果" if plan["intent"] == "lookup" else "只读诊断报告",
+                    "completed", report["conclusion"])
+        return {"report": report, "action_plan": [], "action_results": [], "evidence_assessment": assessment}
 
     def collect_mes_data(self, state: AgentState) -> dict[str, Any]:
         self._event(state, "mes_data", "MES 生产与质量数据", "running", "调用只读 mes-mcp 白名单查询")
@@ -191,7 +308,12 @@ class FactoryPilotGraph:
     def collect_alarm_data(self, state: AgentState) -> dict[str, Any]:
         self._event(state, "alarm_data", "设备告警分析", "running", "读取设备近 24 小时告警并提取异常模式")
         alarms = self.mes.get_recent_alerts(state["run_id"], state["device_id"], 24, 20)
-        evidence = [
+        self._event(state, "alarm_data", "设备告警分析", "completed", f"发现 {len(alarms)} 条近期告警", {"records": len(alarms)})
+        return {"alarms": alarms, "evidence": self._alarm_evidence(alarms)}
+
+    @staticmethod
+    def _alarm_evidence(alarms):
+        return [
             {
                 "id": f"ALARM-{row['id']}",
                 "source_type": "alarm",
@@ -200,14 +322,13 @@ class FactoryPilotGraph:
                 "source_ref": f"alerts/{row['id']}",
                 "score": 0.97 if row["code"] == "OPT-207" else 0.82,
             }
-            for row in alarms[:6]
+            for row in alarms
         ]
-        self._event(state, "alarm_data", "设备告警分析", "completed", f"发现 {len(alarms)} 条近期告警，其中光路与定位告警优先级最高", {"records": len(alarms)})
-        return {"alarms": alarms, "evidence": evidence}
 
     def collect_maintenance_data(self, state: AgentState) -> dict[str, Any]:
         self._event(state, "maintenance_data", "维修记录分析", "running", "匹配同设备历史相似故障")
-        records = self.mes.get_maintenance_history(state["run_id"], state["device_id"], 10)
+        month = state.get("read_plan", {}).get("maintenance_month")
+        records = self.mes.get_maintenance_history(state["run_id"], state["device_id"], 10, month=month)
         evidence = [
             {
                 "id": f"MAINT-{row['id']}",
@@ -217,15 +338,21 @@ class FactoryPilotGraph:
                 "source_ref": f"maintenance/{row['id']}",
                 "score": 0.94 if row["id"] == "MR-DEMO-002" else 0.72,
             }
-            for row in records[:5]
+            for row in records
         ]
-        self._event(state, "maintenance_data", "维修记录分析", "completed", f"匹配到 {len(records)} 条历史维修记录")
+        window = f"{month}（UTC）" if month else "最近"
+        self._event(state, "maintenance_data", "维修记录分析", "completed", f"已读取{window}维修记录 {len(records)} 条")
         return {"maintenance": records, "evidence": evidence}
 
     def collect_knowledge_data(self, state: AgentState) -> dict[str, Any]:
-        self._event(state, "knowledge_data", "SOP / 手册检索", "running", "knowledge-mcp 正在执行混合检索与重排")
+        self._event(state, "knowledge_data", "SOP / 手册检索", "running", "按当前知识库配置检索可引用段落")
         documents = self.knowledge.search(state["run_id"], state["query"], 4)
-        evidence = [
+        self._event(state, "knowledge_data", "SOP / 手册检索", "completed", f"召回 {len(documents)} 个段落，保留文档版本和章节引用")
+        return {"documents": documents, "evidence": self._doc_evidence(documents)}
+
+    @staticmethod
+    def _doc_evidence(documents):
+        return [
             {
                 "id": f"DOC-{doc['id']}",
                 "source_type": "knowledge",
@@ -236,13 +363,11 @@ class FactoryPilotGraph:
             }
             for doc in documents
         ]
-        self._event(state, "knowledge_data", "SOP / 手册检索", "completed", f"召回并重排 {len(documents)} 个相关段落，保留文档版本和章节引用")
-        return {"documents": documents, "evidence": evidence}
 
-    def analyze_production_data(self, state: AgentState) -> dict[str, Any]:
+    def analyze_production_data(self, state: AgentState, step: str = "statistical_analysis") -> dict[str, Any]:
         self._event(
             state,
-            "statistical_analysis",
+            step,
             "确定性生产统计分析",
             "running",
             "计算20批次基线、异常窗口、参数相关性与告警时间重合",
@@ -269,7 +394,7 @@ class FactoryPilotGraph:
                     f"异常窗口 {anomaly['count']} 批，平均良率 {anomaly['average_yield']}%；"
                     f"变化 {analysis['yield_change_pp']} 个百分点。"
                 ),
-                "source_ref": "analytics/production-window-v1",
+                "source_ref": "analytics/contiguous-window-v2",
                 "score": 0.99 if analysis["evidence_quality"]["sufficient"] else 0.55,
             },
             {
@@ -294,14 +419,15 @@ class FactoryPilotGraph:
                 "score": 0.95 if overlap["overlap"] else 0.6,
             },
         ]
-        detail = (
-            f"基线 {baseline['average_yield']}% → 异常 {anomaly['average_yield']}%，"
-            f"下降 {abs(analysis['yield_change_pp'] or 0):.2f} 个百分点；"
-            f"告警时间{'重合' if overlap['overlap'] else '未重合'}"
-        )
+        if analysis["yield_change_pp"] is None:
+            detail = "未形成连续稳定期与末尾异常期，不能计算降幅。"
+            evidence[0]["excerpt"] = detail
+        else:
+            detail = f"基线 {baseline['average_yield']}% → 异常 {anomaly['average_yield']}%，变化 {analysis['yield_change_pp']:+.2f} 个百分点。"
+        detail += "告警时间重合" if overlap["overlap"] else "告警时间未重合"
         self._event(
             state,
-            "statistical_analysis",
+            step,
             "确定性生产统计分析",
             "completed",
             detail,
@@ -423,40 +549,18 @@ class FactoryPilotGraph:
         result = self.rca_engine.analyze(state)
         hypotheses = validated_hypotheses(result, state.get("evidence", []))
         metadata = getattr(result, "metadata", {})
-        knowledge_available = bool(state.get("documents"))
-        policy_texts = [document.get("content", "") for document in state.get("documents", [])]
-        inspection_policy = any("抽检" in text and "10分钟" in text.replace(" ", "") for text in policy_texts)
-        maintenance_policy = any(any(word in text for word in ("镜片", "光路")) and any(word in text for word in ("隔离", "停机")) for text in policy_texts)
-        sufficient_statistics = state.get("production_analysis", {}).get("evidence_quality", {}).get("sufficient", False)
-        reasons = []
-        if not hypotheses:
-            reasons.append("empty_or_uncited_hypotheses")
-        if not sufficient_statistics:
-            reasons.append("insufficient_production_evidence")
-        if not state.get("device_context"):
-            reasons.append("missing_device_context")
-        if not knowledge_available:
-            reasons.append("knowledge_missing_for_controlled_action")
-        elif not (inspection_policy and maintenance_policy):
-            reasons.append("missing_applicable_action_policy")
-        primary = hypotheses[0] if hypotheses else {}
-        if primary and primary.get("confidence", 0) < 0.5:
-            reasons.append("low_confidence")
-        if primary and not any(word in primary.get("cause", "") for word in ("镜片", "光路", "光学", "激光")):
-            reasons.append("unsupported_action_family")
-        assessment = {
-            "status": "needs_evidence" if reasons else "ready", "reasons": reasons,
-            "knowledge_available": knowledge_available, "diagnosis_available": bool(hypotheses),
-            "inspection_policy_available": inspection_policy, "maintenance_policy_available": maintenance_policy,
-            "valid_hypothesis_count": len(hypotheses), "citation_id_validation": "passed" if hypotheses else "failed",
-            "faithfulness": "not_evaluated", "model": metadata,
-            "next_steps": ["补充设备/批次取证及适用版本SOP，核实根因后再提交处置。"] if reasons else [],
-        }
+        assessment = assess(state, hypotheses, metadata)
+        if assessment["status"] == "ready" and not policies_current(self.database):
+            assessment.update(status="needs_evidence", reasons=["stale_policy"], next_steps=["当前规范与索引不一致，请重新同步知识库。"])
+        self._event(state, "critic", "证据与处置条件复核", "completed",
+                    "允许生成待审批计划" if assessment["status"] == "ready" else
+                    "仅提供只读诊断" if assessment["status"] == "read_only" else "未满足处置条件，停止生成计划",
+                    assessment)
         degraded = bool(hypotheses and hypotheses[0].get("degraded"))
         if degraded:
             detail = (
                 "外部模型暂时不可用，已降级为确定性证据规则；"
-                f"形成 {len(hypotheses)} 个根因假设，处置前仍需人工审批"
+                f"形成 {len(hypotheses)} 个参考假设，不进入写操作审批"
             )
         elif hypotheses:
             detail = (
@@ -481,11 +585,12 @@ class FactoryPilotGraph:
             "report_id": f"IR-{state['run_id'][:8].upper()}", "generated_at": utc_now(),
             "incident": state["query"], "scope": {"line_id": state["line_id"], "device_id": state.get("device_id")},
             "outcome": "needs_evidence", "evidence_assessment": assessment,
-            "hypotheses": state.get("hypotheses", []), "actions": [],
+            "hypotheses": state.get("hypotheses", []), "actions": [], "evidence_count": len(state.get("evidence", [])),
             "conclusion": "当前证据或任务范围不足以支持自动处置，请补充取证或拆分任务后重新提交。",
             "data_notice": "本报告由 FactoryPilot 使用模拟 MES 数据生成。",
         }
-        self.database.update_run(state["run_id"], status="needs_evidence", report_json=json.dumps(report, ensure_ascii=False))
+        self.database.update_run(state["run_id"], status="needs_evidence", report_json=json.dumps(report, ensure_ascii=False),
+                                 state_json=json.dumps({**state, "report": report, "action_plan": [], "action_results": []}, ensure_ascii=False, default=str))
         self._event(state, "needs_evidence", "需要补充证据或拆分任务", "completed", report["conclusion"], assessment)
         return {"action_plan": [], "action_results": [], "report": report}
 
@@ -508,7 +613,7 @@ class FactoryPilotGraph:
             {
                 "tool": "action-mcp.tighten_inspection",
                 "title": "将临时抽检周期调整为 10 分钟",
-                "description": "仅修改模拟 MES 线控参数；连续三批良率达到 97% 后恢复。",
+                "description": "仅在模拟 MES 加严抽检。维修验收后需连续三批达标且无关键缺陷，恢复须另行确认。",
                 "risk": "high",
                 "parameters": {"line_id": state["line_id"], "interval_minutes": 10},
             },
@@ -516,7 +621,7 @@ class FactoryPilotGraph:
         risk_level = "high"
         self.database.update_run(state["run_id"], risk_level=risk_level)
         self._event(state, "plan", "处置方案与风险评估", "completed", "包含 2 个受控写操作，综合风险 high，必须人工审批", {"risk_level": risk_level, "actions": plan})
-        return {"action_plan": plan, "risk_level": risk_level}
+        return {"action_plan": plan, "risk_level": risk_level, "plan_hash": plan_fingerprint(plan)}
 
     def request_approval(self, state: AgentState) -> Command:
         existing_approval = (self.database.get_run(state["run_id"]) or {}).get("approval")
@@ -560,7 +665,11 @@ class FactoryPilotGraph:
             "action-mcp.tighten_inspection": {"line_id", "interval_minutes"},
         }
         plan = state.get("action_plan")
-        if not isinstance(plan, list) or len(plan) != len(expected):
+        if (not isinstance(plan, list) or len(plan) != len(expected)
+                or state.get("mode") == "read_only"
+                or state.get("read_plan", {}).get("allow_plan") is not True
+                or state.get("evidence_assessment", {}).get("rule_version") != "optics-v2"
+                or state.get("plan_hash") != plan_fingerprint(plan)):
             return False
         found = set()
         for action in plan:
@@ -570,7 +679,10 @@ class FactoryPilotGraph:
             if not isinstance(parameters, dict) or set(parameters) != expected[action["tool"]]:
                 return False
             found.add(action["tool"])
-        return found == set(expected)
+        return (found == set(expected) and [item["tool"] for item in plan] == list(expected)
+                and plan[0]["parameters"]["device_id"] == state.get("device_id")
+                and plan[0]["parameters"]["priority"] == "P1"
+                and plan[1]["parameters"] == {"line_id": state.get("line_id"), "interval_minutes": 10})
 
     def execute_actions(self, state: AgentState) -> Command:
         if state.get("evidence_assessment", {}).get("status") != "ready" or not self._has_canonical_plan(state):
@@ -580,22 +692,52 @@ class FactoryPilotGraph:
             return Command(update={"evidence_assessment": assessment}, goto="needs_evidence")
         self.database.update_run(state["run_id"], status="executing")
         self._event(state, "execute", "执行受控业务工具", "running", "审批已验证，action-mcp 按白名单参数执行")
-        approval = state["approval"]
-        results = []
-        for action in state["action_plan"]:
-            parameters = action["parameters"]
-            if action["tool"] == "action-mcp.create_maintenance_order":
-                results.append(self.actions.create_maintenance_order(
-                    state["run_id"], parameters["device_id"], parameters["priority"],
-                    parameters["title"], parameters["description"], approval,
-                ))
-            elif action["tool"] == "action-mcp.tighten_inspection":
-                results.append(self.actions.tighten_inspection(
-                    state["run_id"], parameters["line_id"], parameters["interval_minutes"], approval,
-                ))
-            else:
-                raise ValueError("Unsupported controlled action")
-        self._event(state, "execute", "执行受控业务工具", "completed", f"已执行 {len(results)} 项经审批的受控动作", {"results": results})
+        if not policies_current(self.database):
+            return self._uncertain(state, "policy_check", "PolicyChanged")
+        parameters = state["action_plan"][0]["parameters"]
+        try:
+            result = self.actions.create_maintenance_order(
+                state["run_id"], parameters["device_id"], parameters["priority"],
+                parameters["title"], parameters["description"], state["approval"],
+            )
+        except RunLeaseLost:
+            raise
+        except Exception as exc:
+            return self._uncertain(state, "create_maintenance_order", type(exc).__name__)
+        results = [result]
+        self._receipt(state, "maintenance_receipt", "维修工单已返回回执", results)
+        return Command(update={"action_results": results}, goto="inspection")
+
+    def _receipt(self, state, step, title, results):
+        # Persist a viewer-visible receipt as well as the graph checkpoint.
+        # A process death between a tool commit and a checkpoint is covered by
+        # the existing resource-side idempotency key, not a new write request.
+        self.database.update_run(state["run_id"], state_json=json.dumps(
+            {**state, "action_results": results}, ensure_ascii=False, default=str
+        ))
+        self._event(state, step, title, "completed", f"已收到 {len(results)} 项回执，等待独立读回。", results[-1])
+
+    def _uncertain(self, state, operation, error_type):
+        failure = {"operation": operation, "error_type": error_type, "completed_count": len(state.get("action_results", []))}
+        self._event(state, "execute", "执行中断，转只读核对", "failed",
+                    f"{operation} 未能确认，已停止后续写入。", failure)
+        return Command(update={"execution_failure": failure}, goto="verify")
+
+    def execute_inspection(self, state: AgentState) -> Command:
+        if not self._has_canonical_plan(state) or not policies_current(self.database):
+            return self._uncertain(state, "policy_check", "PlanOrPolicyChanged")
+        parameters = state["action_plan"][1]["parameters"]
+        try:
+            result = self.actions.tighten_inspection(
+                state["run_id"], parameters["line_id"], parameters["interval_minutes"], state["approval"],
+            )
+        except RunLeaseLost:
+            raise
+        except Exception as exc:
+            return self._uncertain(state, "tighten_inspection", type(exc).__name__)
+        results = [*state["action_results"], result]
+        self._receipt(state, "inspection_receipt", "抽检调整已返回回执", results)
+        self._event(state, "execute", "执行受控业务工具", "completed", f"收到 {len(results)} 项经审批的动作回执", {"results": results})
         return Command(update={"action_results": results}, goto="verify")
 
     def reject_actions(self, state: AgentState) -> dict[str, Any]:
@@ -603,41 +745,57 @@ class FactoryPilotGraph:
         return {"action_results": []}
 
     def verify_result(self, state: AgentState) -> dict[str, Any]:
-        self._event(state, "verify", "处理结果验证", "running", "读取模拟工单与线控参数，并生成三批验证窗口")
-        order = self.actions.get_maintenance_order(state["run_id"], state["device_id"])
-        control = self.database.fetch_one("SELECT * FROM line_controls WHERE line_id=?", (state["line_id"],))
+        self._event(state, "verify", "处理结果验证", "running", "独立核对本次工单、抽检参数与审计记录")
         failures = []
+        try:
+            order = self.actions.get_maintenance_order(state["run_id"], state["device_id"])
+        except RunLeaseLost:
+            raise
+        except Exception as exc:
+            order = None
+            failures.append(f"工单读回不可用（{type(exc).__name__}）")
+        control = self.database.fetch_one("SELECT * FROM line_controls WHERE line_id=?", (state["line_id"],))
+        inspection = self.database.fetch_one(
+            "SELECT parameters_json FROM audit_logs WHERE run_id=? AND operation='tighten_inspection' "
+            "AND tool='action-mcp' AND outcome='success' ORDER BY id LIMIT 1", (state["run_id"],)
+        )
+        record = json.loads(inspection["parameters_json"]) if inspection else {}
         if not order:
             failures.append("未找到当前任务和设备对应的维修工单")
+        elif state.get("action_results") and order["id"] != state["action_results"][0].get("work_order_id"):
+            failures.append("工单读回编号与执行回执不一致")
+        elif (order.get("lineId", state["line_id"]) != state["line_id"]
+              or any(order.get(key) != state["action_plan"][0]["parameters"][key]
+                     for key in ("priority", "title", "description"))):
+            failures.append("工单读回参数与已审批内容不一致")
         if not control:
             failures.append("未找到当前产线的抽检设置")
         elif control["inspection_interval_minutes"] != 10:
             failures.append(f"抽检周期应为 10 分钟，读回为 {control['inspection_interval_minutes']} 分钟")
+        if (record.get("approval_id") != state["approval"]["approval_id"] or record.get("after") != 10
+                or record.get("line_id") != state["line_id"]):
+            failures.append("缺少与本次审批匹配的抽检变更记录")
+        if state.get("execution_failure"):
+            failure = state["execution_failure"]
+            failures.append(f"{failure['operation']} 未能确认（{failure['error_type']}），已停止后续写入")
         write_verified = not failures
-        # Do not imply quality recovery when the prerequisite writes did not take effect.
-        verification_batches = [96.8, 97.4, 97.9] if write_verified else []
-        recovery = evaluate_recovery(verification_batches)
-        if not write_verified:
-            recovery["status"] = "pending"
+        recovery = evaluate_recovery([])
+        recovery["status"] = "awaiting_maintenance" if write_verified else "pending"
         verification = {
-            "mode": "simulation",
-            "write_state_verified": write_verified,
-            "failure_reasons": failures,
+            "mode": "simulation", "write_state_verified": write_verified,
+            "failure_reasons": failures, "execution_failure": state.get("execution_failure"),
             "readback": {
                 "work_order_id": order["id"] if order else None,
                 "expected_inspection_interval_minutes": 10,
                 "actual_inspection_interval_minutes": control["inspection_interval_minutes"] if control else None,
+                "inspection_audit_confirmed": bool(inspection and record.get("approval_id") == state["approval"]["approval_id"]),
             },
-            "baseline_yield": state.get("production_analysis", {}).get("anomaly", {}).get("average_yield", 91.0),
-            "verification_batches": verification_batches,
-            "release_condition_met": write_verified and recovery["release_condition_met"],
-            "note": (
-                "仅 2/3 批达到 97%，继续加严检验；此结果为演示模拟，不代表真实产线。"
-                if write_verified else "写入读回验证失败：" + "；".join(failures) + "。暂停质量放行判断，需人工核查。"
-            ),
+            "baseline_yield": state["production_analysis"]["anomaly"]["average_yield"],
+            "verification_batches": [], "release_condition_met": False,
+            "note": ("处置写入已读回，等待维修验收及后续质检批次。"
+                     if write_verified else "写入读回验证失败：" + "；".join(failures) + "。需人工核查。"),
         }
-        production_analysis = dict(state.get("production_analysis", {}))
-        production_analysis["recovery_validation"] = recovery
+        production_analysis = {**state["production_analysis"], "recovery_validation": recovery}
         self._event(state, "verify", "处理结果验证", "completed" if write_verified else "failed", verification["note"], verification)
         return {"verification": verification, "production_analysis": production_analysis}
 
@@ -646,7 +804,7 @@ class FactoryPilotGraph:
         verification["manual_intervention_required"] = True
         verification["next_steps"] = [
             "人工核对维修工单和当前抽检设置，确认是否存在部分写入或并发修改。",
-            "修正原因后重新提交处置并审批；本次任务不自动重复执行写工具。",
+            "若已有工单，请按原工单号核实并人工补偿，避免重复建单；本次不自动重写。",
         ]
         self._event(
             state, "verification_failed", "写入验证失败，转人工核查", "failed",
@@ -665,7 +823,7 @@ class FactoryPilotGraph:
         elif verification.get("release_condition_met"):
             conclusion = "模拟验证满足连续三批放行条件；不代表真实设备维修完成或真实产线已恢复。"
         else:
-            conclusion = "处置写入已验证，模拟质量尚未满足放行条件；继续观察，当前任务不自动采集新批次。"
+            conclusion = "处置写入已验证，等待维修验收和后续质检数据，尚未满足放行条件。"
         report = {
             "report_id": f"IR-{state['run_id'][:8].upper()}",
             "generated_at": utc_now(),
@@ -676,6 +834,7 @@ class FactoryPilotGraph:
             "evidence_count": len(state.get("evidence", [])),
             "approval": state.get("approval"),
             "actions": state.get("action_results", []),
+            "evidence_assessment": state.get("evidence_assessment"),
             "verification": state.get("verification"),
             "production_analysis": state.get("production_analysis"),
             "outcome": "rejected" if rejected else "failed" if write_failed else "completed",

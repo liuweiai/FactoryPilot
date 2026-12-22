@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from .models import TimelineEvent, utc_now
+from .recovery import QUALITY_EVENT, project_recovery, validate_batch_event
 from .durable_tasks import DurableTaskRepository, SQLITE_TASK_SCHEMA, RunLeaseLost, now_ms
 from .admission import AdmissionRepository, SQLITE_ADMISSION_SCHEMA
 
@@ -354,41 +355,8 @@ class Database(DurableTaskRepository, AdmissionRepository):
         )
         connection.executemany("INSERT INTO maintenance_records VALUES (?,?,?,?,?,?)", maintenance)
 
-        base_docs = [
-            (
-                "SOP-LASER-007",
-                "激光打码质量异常处置 SOP",
-                "3.2 打码模糊与能量衰减",
-                "当光路能量衰减超过10%或打码模糊缺陷连续出现时，应暂停放行，检查保护镜片污染、焦距和激光功率。清洁镜片后使用标准样件验证，连续三批良率达到97%方可恢复正常放行。",
-                "laser,optics,quality,marking_blur",
-                "v2.1",
-            ),
-            (
-                "MANUAL-LM5000-12",
-                "LM-5000 激光打码机维护手册",
-                "12.4 光学组件保养",
-                "保护镜片建议每30天检查一次。粉尘环境下能量衰减达到10%应立即清洁；清洁前必须停机并执行能源隔离，禁止在激光器工作状态打开光路组件。",
-                "LM-5000,safety,optics,maintenance",
-                "v4.3",
-            ),
-            (
-                "SOP-QA-015",
-                "制程质量加严检验规范",
-                "2.1 临时加严检验",
-                "制程良率下降超过3个百分点时，将抽检周期由30分钟缩短至10分钟。异常关闭条件为连续三批良率不低于97%，且关键缺陷无重复发生。",
-                "quality,inspection,yield",
-                "v1.8",
-            ),
-            (
-                "SOP-MES-004",
-                "MES 异常停线与恢复规范",
-                "4.1 审批与审计",
-                "暂停产线、修改生产参数和恢复生产均属于受控操作，必须记录操作人、审批人、原因、参数变更前后值和验证结果。未经审批不得由自动化系统直接执行。",
-                "MES,approval,audit,safety",
-                "v3.0",
-            ),
-        ]
-        docs = list(base_docs)
+        from .policies import REVIEWED_DOCS
+        docs = list(REVIEWED_DOCS)
         for index in range(4, 30):
             docs.append(
                 (
@@ -478,7 +446,10 @@ class Database(DurableTaskRepository, AdmissionRepository):
             cursor.close()
             if saved:
                 saved_state = json.loads(saved["state_json"] or "{}")
-                approval["plan_hash"] = plan_fingerprint(saved_state.get("action_plan", []))
+                fingerprint = plan_fingerprint(saved_state.get("action_plan", []))
+                if approval.get("plan_hash") and fingerprint != approval["plan_hash"]:
+                    raise RuntimeError("审批计划已变化，请重新核对动作和参数")
+                approval["plan_hash"] = fingerprint
                 approval["plan_version"] = 1
             cursor = connection.execute(
                 "UPDATE runs SET status=?,approval_json=?,updated_at=? "
@@ -610,6 +581,7 @@ class Database(DurableTaskRepository, AdmissionRepository):
         Java may redeliver after a network timeout. The inbox primary key makes
         that safe even when the first response is lost after the DB commit.
         """
+        validate_batch_event(event)
         canonical = json.dumps(event, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
         fingerprint = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
         run_id = event["payload"].get("runId")
@@ -639,8 +611,10 @@ class Database(DurableTaskRepository, AdmissionRepository):
                     raise ValueError("MES event ID was reused with a different payload")
                 return False
             if run_id:
+                quality = event["eventType"] == QUALITY_EVENT
                 timeline = {
-                    "run_id": run_id, "step": "work_order", "title": "维修工单业务事件",
+                    "run_id": run_id, "step": "quality_batch" if quality else "work_order",
+                    "title": "后续批次质检" if quality else "维修工单业务事件",
                     "status": "completed", "detail": f"{event['aggregateId']}: {event['eventType']}",
                     "payload": event, "created_at": now,
                 }
@@ -671,6 +645,7 @@ class Database(DurableTaskRepository, AdmissionRepository):
             raw = row.pop(db_key)
             row[output_key] = json.loads(raw) if raw else None
         row["events"] = self.get_events(run_id)
+        project_recovery(row)
         return row
 
     def list_runs(self, limit: int = 30) -> list[dict[str, Any]]:

@@ -11,6 +11,7 @@ from typing import Any
 from pymilvus import MilvusClient
 
 from .database import Database
+from .retrieval import BM25Index, ReciprocalRankFusion
 from .tools import KnowledgeTools, ToolValidationError
 from .semantic_embedding import SentenceTransformerEmbedding
 
@@ -98,7 +99,7 @@ class MilvusKnowledgeTools:
         self.collection_prefix = collection
         self.collection = collection
         self.embedding = embedding or HashEmbeddingProvider(dimension)
-        self.reranker = HybridReranker()
+        self.reranker = ReciprocalRankFusion()
         self.fallback = KnowledgeTools(database, min_matches=min_lexical_matches)
         self.fail_open = fail_open
         self.sync_seconds = sync_seconds
@@ -109,6 +110,7 @@ class MilvusKnowledgeTools:
             self.options["token"] = token
         self.client = None
         self._documents = {}
+        self._bm25 = BM25Index([])
         self._next_sync = 0.0
         self._retry_at = 0.0
         self._sync_lock = RLock()
@@ -173,6 +175,7 @@ class MilvusKnowledgeTools:
             for start in range(0, len(removed), 128):
                 self.client.delete(collection_name=self.collection, ids=removed[start:start + 128])
             self._documents = documents
+            self._bm25 = BM25Index(documents.values())
             self._next_sync = now + self.sync_seconds
             self.last_sync = {"documents": len(documents), "upserted": len(changed), "deleted": len(removed)}
 
@@ -181,8 +184,9 @@ class MilvusKnowledgeTools:
             raise ToolValidationError("top_k 必须在 1..8")
         started = time.perf_counter()
         try:
-            self.sync_index()
-            documents = dict(self._documents)
+            with self._sync_lock:
+                self.sync_index()
+                documents, index = self._documents, self._bm25
             if not documents:
                 return []
             response = self.client.search(
@@ -200,18 +204,12 @@ class MilvusKnowledgeTools:
                 if doc_id in documents and entity.get("source_hash") == documents[doc_id]["source_hash"]:
                     if similarity >= self.min_dense_score:
                         dense_scores[str(doc_id)] = similarity
-            keywords = KnowledgeTools._keywords(query)
-            lexical_raw = []
-            for doc in documents.values():
-                haystack = f"{doc['title']} {doc['section']} {doc['content']} {doc['tags']}".lower()
-                lexical_raw.append((sum(keyword in haystack for keyword in keywords), doc["id"]))
-            maximum = max((score for score, _ in lexical_raw), default=1) or 1
-            lexical_scores = {doc_id: score / maximum for score, doc_id in lexical_raw if score >= self.min_lexical_matches}
+            lexical_scores = index.score(query, self.min_lexical_matches)
             if not self.embedding.semantic:
                 # Hash collisions are not semantic relevance. Demo vectors may
                 # rerank lexical candidates, never conjure unrelated matches.
                 dense_scores = {doc_id: score for doc_id, score in dense_scores.items() if doc_id in lexical_scores}
-            result = self.reranker.rank(documents, dense_scores, lexical_scores, top_k)
+            result = self.reranker.rank(documents, dense_scores, lexical_scores, top_k, query)
             for item in result:
                 item["retrieval"].update({"semantic": self.embedding.semantic,
                                            "embedding": self.embedding.identity,

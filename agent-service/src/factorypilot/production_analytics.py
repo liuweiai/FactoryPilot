@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from math import sqrt
 from statistics import mean
 from typing import Any
@@ -38,7 +38,8 @@ def _correlation_label(value: float | None) -> str:
 
 
 def _parse_timestamp(value: str) -> datetime:
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    time = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return time if time.tzinfo else time.replace(tzinfo=timezone.utc)
 
 
 def analyze_production_window(
@@ -48,7 +49,7 @@ def analyze_production_window(
     overlap_hours: int = ALARM_OVERLAP_HOURS,
 ) -> dict[str, Any]:
     """Create deterministic statistical evidence before any LLM reasoning."""
-    chronological = sorted(quality, key=lambda row: row.get("started_at", ""))
+    chronological = sorted(quality, key=lambda row: _parse_timestamp(row["started_at"]))
     trend = []
     for row in chronological:
         yield_rate = float(row["yield_rate"])
@@ -65,8 +66,15 @@ def analyze_production_window(
             }
         )
 
-    baseline_rows = [row for row in trend if row["yield_rate"] >= release_threshold]
-    anomaly_rows = [row for row in trend if row["yield_rate"] < release_threshold]
+    # Compare the latest contiguous below-threshold run to the immediately
+    # preceding stable window. Older incidents must not manufacture a decline.
+    split = len(trend)
+    while split and trend[split - 1]["yield_rate"] < release_threshold:
+        split -= 1
+    start = split
+    while start and trend[start - 1]["yield_rate"] >= release_threshold:
+        start -= 1
+    baseline_rows, anomaly_rows = trend[start:split], trend[split:]
 
     def window_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
         if not rows:
@@ -91,7 +99,7 @@ def analyze_production_window(
         ("laser_power_percent", "激光功率 vs 缺陷率"),
         ("temperature_c", "温度 vs 缺陷率"),
     ):
-        coefficient = _pearson(trend, key, "defect_rate")
+        coefficient = _pearson(trend[start:], key, "defect_rate")
         correlations[key] = {
             "label": label,
             "coefficient": coefficient,
@@ -125,10 +133,16 @@ def analyze_production_window(
         limitations.append("异常窗口少于2个批次")
     if not alarms:
         limitations.append("告警工具未返回数据，无法验证时间重合")
-    sufficient = len(trend) >= 8 and len(baseline_rows) >= 3 and len(anomaly_rows) >= 2
+    if start:
+        limitations.append(f"已排除早期非连续窗口的{start}个批次")
+    unique = len({row["batch_id"] for row in trend}) == len(trend)
+    if not unique:
+        limitations.append("窗口包含重复批次，需复核采集结果")
+    sufficient = unique and len(trend) - start >= 8 and len(baseline_rows) >= 3 and len(anomaly_rows) >= 2
 
     return {
-        "method": "deterministic-statistics-v1",
+        "method": "contiguous-trailing-window-v2",
+        "compared_batches": len(trend) - start,
         "window_size": len(trend),
         "release_threshold": release_threshold,
         "trend": trend,
@@ -140,6 +154,7 @@ def analyze_production_window(
             "window_hours": overlap_hours,
             "overlap": bool(overlap_pairs),
             "matched_alarm_count": len(unique_alarm_ids),
+            "matched_alarm_ids": sorted(unique_alarm_ids, key=str),
             "closest_delta_minutes": overlap_pairs[0]["delta_minutes"] if overlap_pairs else None,
             "pairs": overlap_pairs[:8],
         },
