@@ -59,10 +59,12 @@ jobs:
       - run: python scripts/verify_local_stack.py --java java
         working-directory: .
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: java-agent-acceptance-evidence
-          path: .test-tmp/acceptance-*/
+          # Only publish the synthetic report, never databases or service logs.
+          path: .test-tmp/acceptance-*/report.json
+          include-hidden-files: true
+          if-no-files-found: error
 
   task-recovery:
     runs-on: ubuntu-latest
@@ -78,10 +80,11 @@ jobs:
       - run: sudo apt-get install -y redis-server
       - run: python scripts/verify_task_recovery.py --redis-server /usr/bin/redis-server
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: task-recovery-evidence
-          path: .test-tmp/task-recovery-*/
+          path: .test-tmp/task-recovery-*/verification.json
+          include-hidden-files: true
+          if-no-files-found: error
 
   redis-admission:
     runs-on: ubuntu-latest
@@ -103,9 +106,10 @@ jobs:
       - run: python scripts/verify_redis_ai.py --redis-server /usr/bin/redis-server --java java
       - run: python scripts/verify_redis_runtime.py --redis-server /usr/bin/redis-server
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: redis-admission-runtime-evidence
+          include-hidden-files: true
+          if-no-files-found: error
           path: |
             .test-tmp/redis-ai-http-*/verification.json
             .test-tmp/redis-runtime-*/verification.json
